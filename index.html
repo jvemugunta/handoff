@@ -12,8 +12,8 @@
     <nav class="tabs" aria-label="Screens">
       <button type="button" class="tab" data-screen="capture" aria-current="page">Capture</button>
       <button type="button" class="tab" data-screen="review">Review</button>
-      <button type="button" class="tab" disabled>Ledger</button>
-      <button type="button" class="tab" disabled>Stats</button>
+      <button type="button" class="tab" data-screen="ledger">Ledger</button>
+      <button type="button" class="tab" data-screen="stats">Stats</button>
     </nav>
   </header>
 
@@ -21,6 +21,8 @@
     <section id="screen-capture">
       <h1 tabindex="-1">Capture a meeting</h1>
       <p class="lede">Paste your notes and get a list of who owes what, by when.</p>
+
+      <p id="extract-off" class="notice" role="status" hidden>Extraction is switched off right now. You can still use your ledger.</p>
 
       <form id="capture-form">
         <fieldset id="capture-fields">
@@ -54,6 +56,53 @@
         <p id="review-error" class="error" role="alert"></p>
         <button id="add" type="button" class="primary">Add to ledger</button>
       </div>
+    </section>
+
+    <section id="screen-ledger" hidden>
+      <h1 tabindex="-1">Ledger</h1>
+      <p id="ledger-summary" class="lede"></p>
+      <div id="ledger-filters" class="filters">
+        <div>
+          <label for="filter-owner">Owner</label>
+          <select id="filter-owner"></select>
+        </div>
+        <div>
+          <label for="filter-status">Status</label>
+          <select id="filter-status">
+            <option value="all">All</option>
+            <option value="overdue">Overdue</option>
+            <option value="open">Open</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+      </div>
+      <div id="ledger-groups"></div>
+      <div id="ledger-actions" class="action-bar">
+        <p id="ledger-status" class="status" role="status"></p>
+        <p id="ledger-error" class="error" role="alert"></p>
+        <button id="copy" type="button" class="primary">Copy open items</button>
+      </div>
+    </section>
+
+    <section id="screen-stats" hidden>
+      <h1 tabindex="-1">Stats</h1>
+      <p class="lede">What each extraction costs and how long it takes.</p>
+
+      <div id="eval-card" class="card" hidden>
+        <h2>Accuracy</h2>
+        <p id="eval-intro" class="eval-note">Runs the extractor on 15 sample meetings and compares the results with the expected commitments.</p>
+        <dl id="eval-scores" class="scores" hidden></dl>
+        <p id="eval-status" class="status" role="status"></p>
+        <p id="eval-error" class="error" role="alert"></p>
+        <button id="run-eval" type="button" class="primary">Run eval</button>
+        <div id="eval-cases" hidden></div>
+      </div>
+
+      <section class="group">
+        <h2>Extraction runs</h2>
+        <p id="runs-empty" class="status">No runs yet. Capture a meeting first.</p>
+        <ul id="runs" class="rows"></ul>
+      </section>
     </section>
   </main>
 

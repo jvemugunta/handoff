@@ -81,6 +81,8 @@ input::file-selector-button {
 }
 .hint { margin: 16px 0 24px; font-size: 14px; color: var(--muted); }
 
+.notice { margin: 0 0 8px; padding: 14px 16px; border-radius: 12px; background: var(--accent-soft); }
+
 /* Buttons */
 button { min-height: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-weight: 600; cursor: pointer; }
 button:disabled { cursor: not-allowed; }
@@ -155,6 +157,43 @@ button:disabled { cursor: not-allowed; }
 }
 .action-bar .status, .action-bar .error { margin: 0 0 10px; }
 .action-bar .status:empty, .action-bar .error:empty { margin: 0; }
+
+/* Ledger */
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.filters label { margin-top: 0; }
+.group { margin-top: 32px; }
+h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+.overdue h2, .overdue .due { color: var(--danger); }
+.rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); }
+.row { display: flex; gap: 14px; padding: 16px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row > div { flex: 1; min-width: 0; }
+.row input { flex: none; width: 24px; height: 24px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.row label { margin: 0 0 6px; font-size: 16px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.row-meta { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.delete { flex: none; align-self: flex-start; margin: -10px -10px 0 0; padding: 0 10px; border: 0; background: none; color: var(--muted); font-size: 14px; font-weight: 500; }
+.delete:hover { color: var(--danger); }
+.done .row label { color: var(--muted); text-decoration: line-through; }
+.offscreen { position: fixed; top: 0; left: -9999px; }
+
+/* Stats */
+.eval-note { margin: 0 0 16px; color: var(--muted); }
+.scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 16px; }
+.scores dt { font-size: 13px; color: var(--muted); }
+.scores dd { margin: 0; font-size: 32px; line-height: 1.2; font-weight: 300; color: var(--accent); }
+h3 { margin: 28px 0 8px; font-size: 16px; font-weight: 600; }
+.eval-case { border-top: 1px solid var(--line); }
+.eval-case summary { padding: 12px 0; cursor: pointer; }
+.eval-name { font-weight: 500; }
+.eval-result { display: block; padding-left: 18px; font-size: 14px; color: var(--muted); }
+.eval-notes { margin: 0 0 16px; white-space: pre-line; }
+.comparison { margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: 14px; }
+.comparison dt { font-weight: 600; }
+.comparison dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+.comparison div:last-child dd { margin-bottom: 0; }
+.run { padding: 16px; }
+.run + .run { border-top: 1px solid var(--line); }
+.run-title { margin: 0 0 4px; font-weight: 500; overflow-wrap: anywhere; }
 
 @media (min-width: 640px) {
   .topbar { display: flex; align-items: center; justify-content: space-between; padding: 0 32px; }

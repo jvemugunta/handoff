@@ -188,11 +188,19 @@ async function extractCommitments(notes, meetingDate) {
   };
 }
 
+// Each extraction costs money, so it stays off unless the server switches it on
+const isEnabled = () => process.env.EXTRACT_ENABLED === 'true';
+
 async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Use POST.' });
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ enabled: isEnabled() });
   }
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, POST');
+    return res.status(405).json({ error: 'Use GET or POST.' });
+  }
+  if (!isEnabled()) return res.status(403).json({ error: 'Extraction is switched off right now.' });
 
   let body;
   try {

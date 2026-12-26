@@ -1,0 +1,133 @@
+[
+  {
+    "id": "product-sync-clear",
+    "meeting_date": "2026-12-07",
+    "notes": "Weekly product sync\n\nLena: Checkout redesign is nearly there. I'll send the final mockups to engineering by Wednesday.\nOmar: Great. Once I have them I'll estimate the build, you'll have numbers by Friday.\nLena: Perfect.\nOmar: Also the search latency is much better this week, people seem happy.\nLena: Nice work.",
+    "expected": [
+      { "text": "Send the final checkout redesign mockups to engineering", "owner": "Lena", "due_date": "2026-12-09" },
+      { "text": "Estimate the checkout redesign build", "owner": "Omar", "due_date": "2026-12-11" }
+    ]
+  },
+  {
+    "id": "action-item-bullets",
+    "meeting_date": "2026-11-17",
+    "notes": "# Marketing weekly, 17 Nov\n\n- Newsletter open rate up to 41%\n- Discussed the tone of the holiday campaign, keeping it light\n\nActions\n- Farah: book the photographer for the holiday shoot by 20 Nov\n- Jonas: update the pricing page copy by end of week\n- Farah: share the campaign budget with finance",
+    "expected": [
+      { "text": "Book the photographer for the holiday shoot", "owner": "Farah", "due_date": "2026-11-20" },
+      { "text": "Update the pricing page copy", "owner": "Jonas", "due_date": "2026-11-20" },
+      { "text": "Share the campaign budget with finance", "owner": "Farah", "due_date": null }
+    ]
+  },
+  {
+    "id": "strategy-discussion-only",
+    "meeting_date": "2026-10-14",
+    "notes": "Strategy chat\n\nWe spent most of the hour on whether to go after smaller customers. Beatriz thinks the support cost kills the margin. Tom pointed out that two competitors have moved downmarket and seem to be doing fine. General feeling that it is too early to decide. Good conversation, no conclusions.",
+    "expected": []
+  },
+  {
+    "id": "vague-ownership",
+    "meeting_date": "2026-12-01",
+    "notes": "Office ops, 1 December\n\nThe meeting room screens keep dropping off the wifi. Someone needs to call the AV supplier before the board visit on 10 December.\nKitchen: people like the new coffee.\nIt would be nice to have more plants one day.\nSana will renew the cleaning contract this week.",
+    "expected": [
+      { "text": "Call the AV supplier about the meeting room screens", "owner": null, "due_date": "2026-12-10" },
+      { "text": "Renew the cleaning contract", "owner": "Sana", "due_date": "2026-12-04" }
+    ]
+  },
+  {
+    "id": "weekday-date-conflict",
+    "meeting_date": "2026-12-08",
+    "notes": "Facilities check-in\n\nPieter: The fire alarm test is booked for Thursday the 11th, I'll walk the engineer round.\nMaya: OK. I'll email all staff about it tomorrow so nobody panics.\nPieter: Lift is working again by the way.",
+    "expected": [
+      { "text": "Walk the engineer round for the fire alarm test", "owner": "Pieter", "due_date": "2026-12-11" },
+      { "text": "Email all staff about the fire alarm test", "owner": "Maya", "due_date": "2026-12-09" }
+    ]
+  },
+  {
+    "id": "reassigned-owner",
+    "meeting_date": "2026-11-23",
+    "notes": "Launch planning\n\nGrace: I can write the launch blog post.\nHenrik: You already have the press kit. Let me take the blog post, I'll have a draft on Thursday.\nGrace: Fine by me. Press kit will be done by next Monday.\nHenrik: Agreed.",
+    "expected": [
+      { "text": "Write a draft of the launch blog post", "owner": "Henrik", "due_date": "2026-11-26" },
+      { "text": "Finish the press kit", "owner": "Grace", "due_date": "2026-11-30" }
+    ]
+  },
+  {
+    "id": "status-updates-mostly",
+    "meeting_date": "2026-12-15",
+    "notes": "Engineering standup\n\nYusuf: Finished the payment retry work yesterday, it's deployed. Today I'm still reviewing pull requests.\nChloe: The database upgrade went out on Friday with no issues. I sent the summary round already.\nYusuf: Oh, and I'll fix the broken staging login today, sorry about that.\nChloe: Thanks.",
+    "expected": [
+      { "text": "Fix the broken staging login", "owner": "Yusuf", "due_date": "2026-12-15" }
+    ]
+  },
+  {
+    "id": "retro-ideas",
+    "meeting_date": "2026-11-27",
+    "notes": "Sprint retro\n\nWent well: pairing on the import bug, quick code reviews.\nDid not go well: too many meetings, unclear tickets.\nIdeas: maybe a no-meeting day, maybe shorter standups, someone mentioned trying async updates. Nobody was sure which would help.\nOne thing we agreed: Rosa writes a ticket template and shares it with the team before the next sprint starts on 30 November.",
+    "expected": [
+      { "text": "Write a ticket template and share it with the team", "owner": "Rosa", "due_date": "2026-11-30" }
+    ]
+  },
+  {
+    "id": "tentative-offers",
+    "meeting_date": "2026-12-03",
+    "notes": "Partnerships call\n\nAndre: I might reach out to the Lisbon team at some point, no promises.\nNina: Sure. The contract with Bluepeak is the real priority. Andre, can you send them the signed copy today?\nAndre: Yes, will do right after this.\nNina: And I'll set up the kickoff call with Bluepeak for next Tuesday.",
+    "expected": [
+      { "text": "Send the signed contract to Bluepeak", "owner": "Andre", "due_date": "2026-12-03" },
+      { "text": "Set up the kickoff call with Bluepeak", "owner": "Nina", "due_date": "2026-12-08" }
+    ]
+  },
+  {
+    "id": "team-owners",
+    "meeting_date": "2026-10-05",
+    "notes": "Cross-team planning, 5 Oct\n\nDesign team will deliver the new icon set by 16 October.\nLegal to review the updated privacy policy before 23 October.\nWe talked about whether the mobile app needs a tablet layout. Opinions differ. Parked.\nIlse to circulate these notes.",
+    "expected": [
+      { "text": "Deliver the new icon set", "owner": "Design team", "due_date": "2026-10-16" },
+      { "text": "Review the updated privacy policy", "owner": "Legal", "due_date": "2026-10-23" },
+      { "text": "Circulate the meeting notes", "owner": "Ilse", "due_date": null }
+    ]
+  },
+  {
+    "id": "contact-details",
+    "meeting_date": "2026-12-10",
+    "notes": "Customer success weekly\n\nHarbour Foods are unhappy about the outage. Their contact is dana@harbourfoods.example, phone 415-555-0132.\nViktor will call them tomorrow to apologise and offer a credit.\nMei will write up the outage timeline for them by Monday.\nRenewals look fine otherwise.",
+    "expected": [
+      { "text": "Call Harbour Foods to apologise and offer a credit", "owner": "Viktor", "due_date": "2026-12-11" },
+      { "text": "Write up the outage timeline for Harbour Foods", "owner": "Mei", "due_date": "2026-12-14" }
+    ]
+  },
+  {
+    "id": "declined-request",
+    "meeting_date": "2026-11-10",
+    "notes": "Data team sync\n\nPaula: Could you rebuild the churn dashboard this month, Idris?\nIdris: Honestly no, I'm full until December. We'd have to drop something.\nPaula: OK, leave it then.\nIdris: What I can do is export the raw churn numbers for you by tomorrow.\nPaula: That works, thanks.",
+    "expected": [
+      { "text": "Export the raw churn numbers for Paula", "owner": "Idris", "due_date": "2026-11-11" }
+    ]
+  },
+  {
+    "id": "one-to-one",
+    "meeting_date": "2026-12-16",
+    "notes": "1:1 Carla / Dev\n\nDev feels good about the project, a bit stretched. Talked about growth and the senior role.\nCarla to send Dev the senior engineer role description this week.\nDev will draft three goals for next year before our next 1:1 on 6 January.\nDev is off from the 21st.",
+    "expected": [
+      { "text": "Send Dev the senior engineer role description", "owner": "Carla", "due_date": "2026-12-18" },
+      { "text": "Draft three goals for next year", "owner": "Dev", "due_date": "2027-01-06" }
+    ]
+  },
+  {
+    "id": "repeated-commitment",
+    "meeting_date": "2026-11-04",
+    "notes": "Event planning\n\nTheo: I'll confirm the venue for the customer event.\nAisha: When do we need it?\nTheo: The deposit is due on the 13th, so I'll confirm the venue by the 12th.\nAisha: Good. I'm worried about catering but let's see how many sign up first.\nTheo: Right. So to recap, venue confirmed by the 12th, that's me.",
+    "expected": [
+      { "text": "Confirm the venue for the customer event", "owner": "Theo", "due_date": "2026-11-12" }
+    ]
+  },
+  {
+    "id": "hiring-mixed",
+    "meeting_date": "2026-12-02",
+    "notes": "Hiring sync\n\nWe have 34 applicants for the support role, quality is mixed. Long debate about whether a take-home task puts people off. No agreement.\nZanele will screen the top ten candidates by Tuesday.\nMarkus: I'll ask recruiting for the salary benchmark, no rush.\nWe should probably rethink the careers page at some point.\nInterview panel needs to be picked by Friday, nobody assigned yet.",
+    "expected": [
+      { "text": "Screen the top ten candidates for the support role", "owner": "Zanele", "due_date": "2026-12-08" },
+      { "text": "Ask recruiting for the salary benchmark", "owner": "Markus", "due_date": null },
+      { "text": "Pick the interview panel", "owner": null, "due_date": "2026-12-04" }
+    ]
+  }
+]
