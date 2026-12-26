@@ -82,7 +82,7 @@ Opening `index.html` directly won't work, because extraction needs the server fu
 ## Deploy to Vercel
 
 ```
-npx vercel env add ANTHROPIC_API_KEY production
+npx vercel env add ANTHROPIC_API_KEY --environment production --type secret
 npx vercel --prod
 ```
 
@@ -97,15 +97,15 @@ Both features that cost money are off unless the server has their setting at exa
 | `EXTRACT_ENABLED` | Extract commitments, about 1.4 cents for a full standup | Capture shows a notice and `/api/extract` refuses. The ledger still works. |
 | `EVAL_ENABLED` | Run eval, about 8 cents each | Stats hides it and `/api/eval` refuses |
 
-To switch them on for the live site, enter `true` when asked, then deploy:
+To switch them on for the live site:
 
 ```
-npx vercel env add EXTRACT_ENABLED production
-npx vercel env add EVAL_ENABLED production
+npx vercel env add EXTRACT_ENABLED --environment production --type config --value true
+npx vercel env add EVAL_ENABLED --environment production --type config --value true
 npx vercel --prod
 ```
 
-To switch one off again, run for example `npx vercel env rm EXTRACT_ENABLED production`, then deploy again.
+To change one later, run its command again with the new value (`false` for off) and `--force`, then deploy again.
 
 There is no login, so anyone with the link can use whatever is switched on, on your API credit. Set a spend limit in the Anthropic console before sharing it.
 
