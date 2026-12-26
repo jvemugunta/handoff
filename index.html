@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Handoff</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">Handoff</span>
+    <nav class="tabs" aria-label="Screens">
+      <button type="button" class="tab" data-screen="capture" aria-current="page">Capture</button>
+      <button type="button" class="tab" data-screen="review">Review</button>
+      <button type="button" class="tab" disabled>Ledger</button>
+      <button type="button" class="tab" disabled>Stats</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="screen-capture">
+      <h1 tabindex="-1">Capture a meeting</h1>
+      <p class="lede">Paste your notes and get a list of who owes what, by when.</p>
+
+      <form id="capture-form">
+        <fieldset id="capture-fields">
+          <label for="title">Meeting title</label>
+          <input id="title" type="text" required maxlength="120" autocomplete="off" placeholder="Weekly product sync">
+
+          <label for="date">Meeting date</label>
+          <input id="date" type="date" required>
+
+          <label for="notes">Notes or transcript</label>
+          <textarea id="notes" required rows="12" maxlength="100000" placeholder="Priya will send the revised budget by Friday…" aria-describedby="privacy"></textarea>
+
+          <label for="file" class="file-label">Or load a .txt or .md file</label>
+          <input id="file" type="file" accept=".txt,.md">
+
+          <p id="privacy" class="hint">Emails, phone numbers and card numbers are removed before the notes go to the AI model.</p>
+
+          <button id="extract" type="submit" class="primary">Extract commitments</button>
+        </fieldset>
+        <p id="capture-status" class="status" role="status"></p>
+        <p id="capture-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="screen-review" hidden>
+      <h1 tabindex="-1">Review commitments</h1>
+      <p id="review-summary" class="lede"></p>
+      <ul id="cards" class="cards"></ul>
+      <div id="review-actions" class="action-bar">
+        <p id="review-status" class="status" role="status"></p>
+        <p id="review-error" class="error" role="alert"></p>
+        <button id="add" type="button" class="primary">Add to ledger</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
