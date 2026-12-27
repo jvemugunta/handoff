@@ -107,7 +107,7 @@ function validateCommitments(data) {
   return result;
 }
 
-async function callModel(notes, meetingDate) {
+async function callModel({ system, schema, content, timeoutMs = MODEL_TIMEOUT_MS }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new ExtractError(500, 'The server is missing its ANTHROPIC_API_KEY.');
 
@@ -124,17 +124,14 @@ async function callModel(notes, meetingDate) {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 16000, // includes thinking, which is always on for this model
-        system: SYSTEM_PROMPT,
-        messages: [{
-          role: 'user',
-          content: `Meeting date and calendar (first line is the meeting date):\n${calendar(meetingDate)}\n\n<notes>\n${notes}\n</notes>`,
-        }],
+        system,
+        messages: [{ role: 'user', content }],
         output_config: {
           effort: 'low',
-          format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
+          format: { type: 'json_schema', schema },
         },
       }),
-      signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     body = await response.json();
   } catch (error) {
@@ -155,9 +152,21 @@ async function callModel(notes, meetingDate) {
   return body;
 }
 
+// The calendar and notes, laid out the same way for every model call
+const notesBlock = (redactedNotes, meetingDate) =>
+  `Meeting date and calendar (first line is the meeting date):\n${calendar(meetingDate)}\n\n<notes>\n${redactedNotes}\n</notes>`;
+
+function costOf({ input_tokens, output_tokens }) {
+  return (input_tokens * PRICE_PER_MTOK.input + output_tokens * PRICE_PER_MTOK.output) / 1e6;
+}
+
 async function extractCommitments(notes, meetingDate) {
   const startedAt = Date.now();
-  const message = await callModel(redact(notes), meetingDate);
+  const message = await callModel({
+    system: SYSTEM_PROMPT,
+    schema: OUTPUT_SCHEMA,
+    content: notesBlock(redact(notes), meetingDate),
+  });
   const latencyMs = Date.now() - startedAt;
 
   if (message.stop_reason === 'max_tokens') {
@@ -183,7 +192,7 @@ async function extractCommitments(notes, meetingDate) {
     commitments,
     model: MODEL,
     usage: { input_tokens, output_tokens },
-    cost_usd: (input_tokens * PRICE_PER_MTOK.input + output_tokens * PRICE_PER_MTOK.output) / 1e6,
+    cost_usd: costOf(message.usage),
     latency_ms: latencyMs,
   };
 }
@@ -231,4 +240,6 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.extractCommitments = extractCommitments;
-module.exports.redact = redact;
+Object.assign(module.exports, {
+  MODEL, MAX_NOTES_CHARS, PRIORITIES, ExtractError, callModel, notesBlock, costOf, redact, isIsoDate, isEnabled,
+});

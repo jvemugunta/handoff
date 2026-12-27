@@ -51,3 +51,50 @@ const SAMPLE_MEETINGS = [
     ].join('\n'),
   },
 ];
+
+// The Cross-Meeting Demo: three related meetings, dated around the day the demo starts.
+// Like the samples, these are only notes. Every result comes from the live AI.
+const DEMO_CARD = {
+  id: 'cross-meeting-demo',
+  card: 'Cross-Meeting Demo',
+  description: 'Watch commitments evolve across three meetings.',
+  icon: 'icon-nodes',
+};
+
+function demoMeetings(start) {
+  const [year, month, day] = start.split('-').map(Number);
+  const at = (offset) => new Date(year, month - 1, day + offset);
+  const on = (offset) => at(offset).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  return [
+    {
+      title: 'Project Kickoff',
+      date: todayIso(at(-14)),
+      notes: [
+        `Priya: I will submit the revised project budget by ${on(-7)}.`,
+        `Alex: I will prepare the production deployment checklist by ${on(3)}.`,
+        `Rachel: I will complete the security assessment by ${on(-2)}.`,
+        `Michael: I will finalize the vendor assessment by ${on(2)}.`,
+      ].join('\n'),
+    },
+    {
+      title: 'Weekly Project Review',
+      date: todayIso(at(-7)),
+      notes: [
+        `Priya: I need additional time to finish the revised project budget. I will submit it by ${on(-1)}.`,
+        'James: I will take over the production deployment checklist from Alex and keep the original deadline.',
+        'Rachel: The security assessment is still in progress.',
+        'Michael: The vendor assessment is blocked until the legal team approves the contract.',
+      ].join('\n'),
+    },
+    {
+      title: 'Leadership Follow-Up',
+      date: todayIso(at(0)),
+      notes: [
+        `Priya: I will need another extension for the revised project budget. I will deliver it by ${on(5)}.`,
+        'Rachel: I completed the security assessment yesterday.',
+        `James: I am still responsible for preparing the production deployment checklist by ${on(3)}.`,
+        `Sophia: I will prepare the executive project status report by ${on(4)}.`,
+      ].join('\n'),
+    },
+  ];
+}

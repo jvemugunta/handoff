@@ -49,6 +49,7 @@ function buildLedgerItems({ commitments, drafts, meetings, today }) {
       meeting_date: meetingDate,
       started,
       age: started && ended ? Math.max(0, daysBetween(started, ended)) : null,
+      signals: historySignals(record), // from commitment-intelligence.js
       days_overdue: status === 'overdue' ? daysBetween(record.due_date, today) : 0,
     };
   });
@@ -75,7 +76,7 @@ function ledgerMetrics(items, today) {
   };
 }
 
-const NO_FILTERS = { search: '', owner: 'all', status: 'all', priority: 'all', meeting: 'all', due: 'all' };
+const NO_FILTERS = { search: '', owner: 'all', status: 'all', priority: 'all', meeting: 'all', due: 'all', signal: 'all' };
 
 function filterItems(items, filters, today) {
   const search = filters.search.trim().toLowerCase();
@@ -85,6 +86,7 @@ function filterItems(items, filters, today) {
     && (filters.status === 'all' || item.status === filters.status)
     && (filters.priority === 'all' || item.priority === filters.priority)
     && (filters.meeting === 'all' || item.meeting_title === filters.meeting)
+    && (filters.signal === 'all' || (!item.is_draft && SIGNALS[filters.signal].test(item.signals)))
     && (filters.due === 'all' || (filters.due === 'today' ? isDueToday(item, today) : isDueThisWeek(item, today))));
 }
 
@@ -144,6 +146,7 @@ function followUpSummary(items, scope, today) {
     `Due: ${longDate(item.due_date)}`,
     ...(item.priority ? [`Priority: ${item.priority[0].toUpperCase()}${item.priority.slice(1)}`] : []),
     `Meeting: ${item.meeting_title}`,
+    ...(item.signals.blocked ? [`Blocked by: ${item.record.blocker.reason}`] : []),
   ];
   return [
     'MEETING FOLLOW-UP SUMMARY',

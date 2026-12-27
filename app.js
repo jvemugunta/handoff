@@ -40,7 +40,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : noun.endsWith('ch') ? 'es' : 's'}`;
 
 /* Feedback */
 
@@ -97,7 +97,7 @@ function setBadge(id, count, description) {
 // Count badges and the Capture, Review, Track steps, all worked out from real data
 function updateNavigation() {
   const items = readLedger();
-  const pending = pendingItems().length;
+  const pending = pendingItems().length + pendingInsights().length;
   setBadge('badge-review', pending, 'to review');
   setBadge('badge-ledger', items.filter((item) => item.status === 'overdue').length, 'overdue');
 
@@ -106,6 +106,7 @@ function updateNavigation() {
     review: { available: Boolean(review.meeting), complete: review.added > 0 && !pending },
     ledger: { available: items.length > 0, complete: false },
   };
+  renderDemoBar();
   $('steps').hidden = currentScreen === 'stats';
   for (const step of document.querySelectorAll('.step')) {
     const { available, complete } = steps[step.dataset.screen];
@@ -138,6 +139,13 @@ async function showIfExtractionIsOff() {
 
 const SLOW_REQUEST_MS = 8000;
 let slowRequestTimer;
+
+// The second half of the wait, when the notes are compared with the ledger
+function setComparing() {
+  clearTimeout(slowRequestTimer);
+  $('extract-label').textContent = 'Comparing with your ledger...';
+  $('capture-status').textContent = 'Checking whether these notes update commitments you already track.';
+}
 
 function setLoading(loading) {
   $('capture-fields').disabled = loading;
@@ -248,7 +256,7 @@ function clearSample() {
   $('title').focus();
 }
 
-$('sample-cards').append(...SAMPLE_MEETINGS.map((sample) => {
+$('sample-cards').append(...[...SAMPLE_MEETINGS, DEMO_CARD].map((sample) => {
   const card = el('button', { type: 'button', className: 'sample-card' },
     el('span', { className: 'icon-tile' }, icon(sample.icon)),
     el('span', {},
@@ -257,9 +265,88 @@ $('sample-cards').append(...SAMPLE_MEETINGS.map((sample) => {
     icon('icon-check'));
   card.dataset.sample = sample.id;
   card.setAttribute('aria-pressed', 'false');
-  card.addEventListener('click', () => loadSample(sample));
+  card.addEventListener('click', () => (sample === DEMO_CARD ? loadDemo() : loadSample(sample)));
   return card;
 }));
+
+/* Cross-Meeting Demo: tracks which of the three meetings is next */
+
+function readDemo() {
+  const demo = store.read('demo');
+  return demo.id ? demo : null;
+}
+
+function loadDemo() {
+  let demo = readDemo();
+  if (demo?.done >= 3) {
+    if (!resetDemo()) return;
+    demo = null;
+  } else if (hasUserInput() && !confirm('Replace the meeting details you entered with the demo?')) return;
+  if (!demo?.done) demo = { id: demo?.id || newId(), start: todayIso(), done: 0 };
+  try {
+    store.write('demo', demo);
+  } catch {
+    showCaptureError('The demo needs browser storage, which is blocked or full.');
+    return;
+  }
+  const values = { id: DEMO_CARD.id, demo_id: demo.id, ...demoMeetings(demo.start)[demo.done] };
+  if (currentScreen !== 'capture') showScreen('capture');
+  fillCapture(values);
+  setActiveSample(values);
+  $('sample-message').textContent = `Demo meeting ${demo.done + 1} of 3 loaded. Select Extract commitments.`;
+  $('extract').scrollIntoView({ block: 'nearest' });
+}
+
+// Removes only what this demo created. Usage records stay, because the cost was real.
+function resetDemo() {
+  const demo = readDemo();
+  if (!demo) return false;
+  const isDemo = (record) => record?.demo_id === demo.id;
+  const commitments = store.read('commitments');
+  const count = commitments.filter(isDemo).length;
+  if (!confirm(`Reset the demo? This removes ${plural(count, 'demo commitment')} and any demo suggestions. Your own commitments are not touched.`)) return false;
+  const meetings = new Set(store.read('meetings').filter(isDemo).map((meeting) => meeting.id));
+  try {
+    store.write('commitments', commitments.filter((record) => !isDemo(record)));
+    for (const name of ['reviews', 'matches']) store.write(name, store.read(name).filter((record) => !meetings.has(record.meeting_id)));
+    if (isDemo(review.meeting)) {
+      Object.assign(review, { meeting: null, items: [], insights: [], added: 0 });
+      store.write('draft', []);
+    }
+    store.write('demo', []);
+  } catch {
+    toast('Could not reset the demo. This browser is blocking storage.');
+    return false;
+  }
+  if (activeSample?.demo_id) $('capture-form').reset();
+  $('review-notice').textContent = '';
+  renderReview();
+  if (currentScreen === 'ledger') renderLedger();
+  toast('Demo reset.');
+  return true;
+}
+
+function renderDemoBar() {
+  const demo = readDemo();
+  const isDemoReview = Boolean(demo) && review.meeting?.demo_id === demo.id;
+  const isShown = demo?.done > 0 && (currentScreen === 'ledger' || (currentScreen === 'review' && isDemoReview));
+  $('demo-bar').hidden = !isShown;
+  if (!isShown) return;
+  const unfinished = isDemoReview && unsavedCount() > 0;
+  $('demo-title').textContent = demo.done < 3
+    ? `Cross-Meeting Demo: meeting ${demo.done} of 3 processed`
+    : 'Cross-Meeting Demo: all 3 meetings processed';
+  let hint = 'Open a commitment in the ledger to see its history.';
+  if (unfinished) hint = `Finish this review and add confirmed items to the ledger${demo.done < 3 ? ' to load the next meeting' : ''}.`;
+  else if (demo.done < 3) hint = `Next: ${demoMeetings(demo.start)[demo.done].title}`;
+  $('demo-hint').textContent = hint;
+  $('demo-next').hidden = unfinished || demo.done >= 3;
+  $('demo-ledger').hidden = unfinished || demo.done < 3 || currentScreen === 'ledger';
+}
+
+$('demo-next').addEventListener('click', loadDemo);
+$('demo-ledger').addEventListener('click', () => showScreen('ledger'));
+$('demo-reset').addEventListener('click', resetDemo);
 
 $('clear-sample').addEventListener('click', clearSample);
 $('change-sample').addEventListener('click', () => {
@@ -272,13 +359,14 @@ $('capture-form').addEventListener('reset', () => {
   setTimeout(updateWordCount); // the fields are cleared after this event
 });
 
-async function postJson(url, body) {
+async function postJson(url, body, timeoutMs) {
   let response;
   try {
     response = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
   } catch {
     throw new Error('Could not reach the server. Check your connection and try again.');
@@ -288,6 +376,61 @@ async function postJson(url, body) {
     throw new Error(data?.error || 'Something went wrong. Please try again.');
   }
   return data;
+}
+
+function toRun(meeting, type, result) {
+  return {
+    id: newId(),
+    meeting_id: meeting.id,
+    type,
+    model: result.model,
+    input_tokens: result.usage.input_tokens,
+    output_tokens: result.usage.output_tokens,
+    cost_usd: result.cost_usd,
+    latency_ms: result.latency_ms,
+    created_at: new Date().toISOString(),
+  };
+}
+
+const COMPARE_TIMEOUT_MS = 60000;
+
+// Looks for ledger commitments these notes repeat or update. This only adds suggestions to
+// the review. If the AI comparison fails, the extraction is kept and close wording is offered.
+async function compareWithLedger(notes, meeting) {
+  const candidates = findCandidates({
+    notes, items: review.items, records: store.read('commitments'), meetings: store.read('meetings'), meeting,
+  });
+  if (!candidates.length) return;
+  setComparing();
+  const meetingDates = new Map(store.read('meetings').map(({ id, date }) => [id, date]));
+  let matches;
+  let run;
+  try {
+    const result = await postJson('/api/reconcile', {
+      notes,
+      meeting_date: meeting.date,
+      commitments: review.items.map(({ text, owner, due_date, priority, source_quote }) => ({ text, owner, due_date, priority, source_quote })),
+      candidates: candidates.map(({ record: { id, text, owner, due_date, priority, status, blocker, meeting_id } }) => ({
+        id, text, owner, due_date, priority, status, blocker: blocker?.reason || null, meeting_date: meetingDates.get(meeting_id) || null,
+      })),
+    }, COMPARE_TIMEOUT_MS);
+    matches = result.matches;
+    run = toRun(meeting, 'reconciliation', result);
+  } catch {
+    matches = fallbackMatches(review.items, candidates);
+    review.compare_failed = true;
+    // No usage came back, so none is recorded
+    run = toRun(meeting, 'reconciliation', { model: null, usage: { input_tokens: null, output_tokens: null }, cost_usd: null, latency_ms: null });
+    run.fallback = true;
+  }
+  addInsights(matches, candidates.map(({ record }) => record));
+  Object.assign(run, { candidates: candidates.length, matches: matches.length });
+  try {
+    store.append('runs', [run]);
+  } catch {
+    // saveReview has already reported that storage isn't working
+  }
+  renderReview();
 }
 
 $('capture-form').addEventListener('submit', async (event) => {
@@ -300,33 +443,32 @@ $('capture-form').addEventListener('submit', async (event) => {
     showCaptureError('Add a meeting title, date and some notes first.');
     return;
   }
-  const unsaved = review.items.filter((item) => item.state !== 'dismissed').length;
-  if (unsaved && !confirm(`${plural(unsaved, 'commitment')} from ${review.meeting.title} ${unsaved === 1 ? 'is' : 'are'} not in the ledger yet. Replace with this meeting?`)) return;
+  const unsaved = unsavedCount();
+  if (unsaved && !confirm(`${plural(unsaved, 'item')} from ${review.meeting.title} ${unsaved === 1 ? 'is' : 'are'} not finished yet. Replace with this meeting?`)) return;
 
+  const demo_id = activeSample?.demo_id || null;
   setLoading(true);
   try {
     const result = await postJson('/api/extract', { notes, meeting_date: date });
     const createdAt = new Date().toISOString();
-    const meeting = { id: newId(), title, date, created_at: createdAt };
-    const run = {
-      id: newId(),
-      meeting_id: meeting.id,
-      model: result.model,
-      input_tokens: result.usage.input_tokens,
-      output_tokens: result.usage.output_tokens,
-      cost_usd: result.cost_usd,
-      latency_ms: result.latency_ms,
-      created_at: createdAt,
-    };
+    const fingerprint = notesFingerprint(notes, date);
+    const meeting = { id: newId(), title, date, created_at: createdAt, fingerprint, ...(demo_id && { demo_id }) };
+    const isRepeat = store.read('meetings').some((past) => past?.fingerprint === fingerprint && (past.demo_id || null) === demo_id);
     startReview(meeting, result.commitments);
     try {
       store.append('meetings', [meeting]);
-      store.append('runs', [run]);
+      store.append('runs', [toRun(meeting, 'extraction', result)]);
     } catch {
       $('review-error').textContent = 'This browser is blocking storage, so nothing can be saved.';
     }
+    await compareWithLedger(notes, meeting);
+    showReviewNotice(isRepeat);
     // With nothing found, keep the notes so they can be edited and tried again
-    if (result.commitments.length) $('capture-form').reset();
+    if (review.items.length || review.insights.length) {
+      const demo = readDemo();
+      if (demo_id && demo?.id === demo_id) store.write('demo', { ...demo, done: demo.done + 1 });
+      $('capture-form').reset();
+    }
     showScreen('review');
   } catch (error) {
     showCaptureError(error.message, true);
@@ -337,7 +479,9 @@ $('capture-form').addEventListener('submit', async (event) => {
 
 /* Review */
 
-const review = { meeting: null, items: [], added: 0 };
+// Items matched by a pending suggestion are 'held', so they appear in one place only.
+// They become 'linked' when the suggestion is approved.
+const review = { meeting: null, items: [], insights: [], added: 0, compare_failed: false };
 
 const ISSUE_BADGES = {
   missing_text: ['Missing description', 'warning', 'icon-alert'],
@@ -350,11 +494,15 @@ const ISSUE_BADGES = {
 const inState = (state) => review.items.filter((item) => item.state === state);
 const attentionItems = () => inState('pending').filter(needsReview);
 const readyItems = () => inState('pending').filter((item) => !needsReview(item));
+const pendingInsights = () => review.insights.filter((insight) => insight.state === 'pending');
+const unsavedCount = () => pendingInsights().length + ['pending', 'confirmed'].flatMap(inState).length;
 const pendingItems = () => [...attentionItems(), ...readyItems()]; // in the order shown
 
 function startReview(meeting, commitments) {
   review.meeting = meeting;
   review.added = 0;
+  review.insights = [];
+  review.compare_failed = false;
   review.items = commitments.map((commitment) => {
     const { text, owner, due_date, priority, confidence, source_quote } = commitment;
     const item = {
@@ -375,12 +523,18 @@ function startReview(meeting, commitments) {
   $('review-error').textContent = '';
   saveReview();
   renderReview();
+}
 
+function showReviewNotice(isRepeat) {
   const attention = attentionItems().length;
-  $('review-notice').textContent = review.items.length
-    ? `${plural(review.items.length, 'commitment')} identified. `
-      + (attention ? `${attention} ${attention === 1 ? 'needs' : 'need'} your attention.` : 'All are ready to confirm.')
-    : '';
+  const suggestions = pendingInsights().length;
+  const parts = [];
+  if (isRepeat) parts.push('These notes match a meeting you already processed.');
+  if (review.items.length) parts.push(`${plural(review.items.length, 'commitment')} identified.`);
+  if (suggestions) parts.push(`${suggestions} may already be in your ledger.`);
+  if (attention) parts.push(`${attention} ${attention === 1 ? 'needs' : 'need'} your attention.`);
+  else if (review.items.length && !suggestions) parts.push('All are ready to confirm.');
+  $('review-notice').textContent = parts.join(' ');
 }
 
 // Compares final values, so an edit that is later reversed doesn't count
@@ -395,7 +549,13 @@ function isHumanEdited(item) {
 // Insights: one per commitment, updated in place, so nothing is counted twice.
 function saveReview() {
   try {
-    store.write('draft', { ...review, items: review.items.map(({ form, ...item }) => item) });
+    const withoutForms = (entries) => entries.map(({ form, ...entry }) => entry);
+    store.write('draft', { ...review, items: withoutForms(review.items), insights: withoutForms(review.insights) });
+    const matches = new Map(store.read('matches').map((record) => [record.id, record]));
+    for (const { id, relationship, state, fallback } of review.insights) {
+      matches.set(id, { id, meeting_id: review.meeting.id, relationship, state, fallback });
+    }
+    store.write('matches', [...matches.values()]);
     const records = new Map(store.read('reviews').map((record) => [record.id, record]));
     for (const item of review.items) {
       records.set(item.id, {
@@ -420,6 +580,15 @@ function restoreDraft() {
   review.items = draft.items.filter((item) => !inLedger.has(item.id));
   review.added = draft.added + draft.items.length - review.items.length;
   review.items.forEach(revokeIfInvalid);
+  review.compare_failed = draft.compare_failed === true;
+  review.insights = Array.isArray(draft.insights) ? draft.insights : [];
+  // If the page closed between the ledger save and the draft save, the ledger is right
+  const applied = new Set(store.read('commitments').flatMap((record) => historyOf(record || {}).map((event) => event.change_id)));
+  for (const insight of review.insights) {
+    if (insight.state !== 'pending' || !applied.has(insight.id)) continue;
+    insight.state = 'approved';
+    setItemState(insight, 'linked');
+  }
 }
 
 // Returns true when a confirmation no longer holds and had to be removed
@@ -432,10 +601,11 @@ function revokeIfInvalid(item) {
 function renderReview() {
   const groups = [
     ['Needs Attention', attentionItems()],
-    ['Ready to Confirm', readyItems()],
+    [review.insights.length ? 'New Commitments Ready to Confirm' : 'Ready to Confirm', readyItems()],
     ['Confirmed', inState('confirmed')],
     ['Dismissed', inState('dismissed')],
   ];
+  $('cross-meeting').replaceChildren(...renderInsightSection());
   $('cards').replaceChildren(...groups.filter(([, items]) => items.length).map(([title, items]) =>
     el('section', { className: 'group' },
       el('h2', { textContent: `${title} (${items.length})` }),
@@ -448,13 +618,15 @@ function updateReview() {
   const ready = readyItems().length;
   const confirmed = inState('confirmed').length;
   const total = review.items.length + review.added;
+  const suggestions = pendingInsights().length;
+  const hasContent = total > 0 || review.insights.length > 0;
 
   let summary = 'Nothing to review yet. Capture a meeting first.';
   if (review.meeting) {
-    summary = total ? `From ${review.meeting.title}` : 'No actionable commitments were identified in these notes.';
+    summary = hasContent ? `From ${review.meeting.title}` : 'No actionable commitments were identified in these notes.';
   }
   $('review-summary').textContent = summary;
-  $('back-to-capture').hidden = total > 0;
+  $('back-to-capture').hidden = hasContent;
   $('back-to-capture').textContent = review.meeting ? 'Back to your notes' : 'Go to Capture';
   $('confidence-help').hidden = !review.items.length;
 
@@ -467,15 +639,16 @@ function updateReview() {
   ]).children);
 
   const editingConfirmed = inState('confirmed').some((item) => item.form);
-  $('review-actions').hidden = !total;
+  $('review-actions').hidden = !hasContent;
   $('add').disabled = !confirmed || editingConfirmed;
   $('add').textContent = confirmed ? `Add ${plural(confirmed, 'confirmed commitment')} to ledger` : 'Add to ledger';
 
   const messages = [];
   if (editingConfirmed) messages.push('Save or cancel your edit first.');
+  if (suggestions) messages.push(`${plural(suggestions, 'suggestion')} to review.`);
   if (attention) messages.push(`${plural(attention, 'commitment')} still ${attention === 1 ? 'needs' : 'need'} attention.`);
   if (ready) messages.push(`${ready} ready to confirm.`);
-  if (!attention && !ready && !confirmed) messages.push(`Review complete. ${review.added} added to the ledger.`);
+  if (!suggestions && !attention && !ready && !confirmed) messages.push(`Review complete. ${review.added} added to the ledger.`);
   $('review-status').textContent = messages.join(' ');
   updateNavigation();
 }
@@ -496,6 +669,277 @@ function changeItem(item, changes, { message, moveOn = false } = {}) {
     : $('add');
   focusable.focus();
   if (message) toast(message);
+}
+
+/* Cross-meeting suggestions (matching and history rules are in commitment-intelligence.js) */
+
+const CHANGE_TEXT = {
+  owner: { title: 'Ownership change detected', approve: 'Approve reassignment', edit: 'Edit proposed owner', keep: 'Keep existing owner', summary: 'ownership change', field: 'Proposed owner' },
+  due_date: { title: 'Deadline change detected', approve: 'Approve deadline change', edit: 'Edit proposed change', keep: 'Keep existing deadline', summary: 'deadline change', field: 'Proposed deadline' },
+  priority: { title: 'Priority change detected', approve: 'Approve priority change', edit: 'Edit proposed change', keep: 'Keep existing priority', summary: 'priority change', field: 'Proposed priority' },
+  blocker: { title: 'Potential blocker detected', approve: 'Confirm blocker', edit: 'Edit blocker', keep: 'Dismiss suggestion', summary: 'possible blocker', field: 'Blocker' },
+  completed: { title: 'Possible completion detected', approve: 'Confirm completion', edit: 'Edit completion date', keep: 'Keep open', summary: 'possible completion', field: 'Reported completion date (optional)' },
+};
+const DUPLICATE_TEXT = { title: 'Possible duplicate detected', approve: 'Link to existing', keep: 'Dismiss suggestion' };
+const SEVERAL_TEXT = { title: 'Several changes detected', approve: 'Approve changes', edit: 'Edit proposed changes', keep: 'Keep existing values' };
+
+const itemFor = (insight) => review.items.find((item) => item.id === insight.item_id);
+
+function setItemState(insight, state) {
+  const item = itemFor(insight);
+  if (item) item.state = state;
+}
+
+function addInsights(matches, records) {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  review.insights = matches.map((match) => {
+    const item = match.new_index === null ? null : review.items[match.new_index];
+    if (item) item.state = 'held';
+    const isClear = match.relationship !== 'UNCERTAIN';
+    return {
+      id: newId(),
+      item_id: item?.id || null,
+      candidate_ids: match.candidate_ids,
+      selected_id: isClear ? match.candidate_ids[0] : null, // unclear matches wait for a person to choose
+      relationship: match.relationship,
+      changes: match.changes,
+      confidence: match.confidence,
+      explanation: match.explanation,
+      uncertainty: match.uncertainty,
+      source_quote: match.source_quote,
+      snapshots: Object.fromEntries(match.candidate_ids.map((id) => [id, snapshot(byId.get(id))])),
+      fallback: review.compare_failed,
+      edited: false,
+      state: 'pending',
+    };
+  });
+  saveReview();
+}
+
+const findRecord = (id) => store.read('commitments').find((record) => record?.id === id);
+
+function updateInsight(insight, changes, { message, notice } = {}) {
+  Object.assign(insight, changes);
+  $('review-notice').textContent = notice || '';
+  $('review-error').textContent = '';
+  saveReview();
+  renderReview();
+  const next = insight.state === 'pending' ? insight : pendingInsights()[0];
+  const card = document.querySelector(next ? `[data-insight="${next.id}"]` : '#cards .card');
+  (card?.querySelector('input, select, button') || $('add')).focus();
+  if (message) toast(message);
+}
+
+function rejectInsight(insight) {
+  setItemState(insight, 'dismissed');
+  updateInsight(insight, { state: 'rejected', form: null }, { message: 'Ledger left unchanged.' });
+}
+
+// Not the same work after all: the item goes through the ordinary review
+function separateInsight(insight) {
+  setItemState(insight, 'pending');
+  updateInsight(insight, { state: 'separate', form: null }, { message: 'Moved to the new commitments below.' });
+}
+
+function approveInsight(insight) {
+  if (insight.state !== 'pending') return;
+  const records = store.read('commitments');
+  const record = records.find((entry) => entry?.id === insight.selected_id);
+  if (!record) {
+    updateInsight(insight, {});
+    return;
+  }
+  if (snapshot(record) !== insight.snapshots[record.id]) {
+    updateInsight(insight, { snapshots: { ...insight.snapshots, [record.id]: snapshot(record) } }, {
+      notice: 'This commitment changed after the suggestion was made. Check the latest values below, then approve again.',
+    });
+    return;
+  }
+  const changes = { ...effectiveChanges(record, insight.changes), ...(insight.reopen && { reopened: true }) };
+  const updated = applyChanges(record, changes, {
+    id: insight.id,
+    now: new Date().toISOString(),
+    meeting: review.meeting,
+    source_quote: insight.source_quote,
+    match_confidence: insight.confidence,
+    linked_item: Boolean(insight.item_id),
+  });
+  try {
+    if (updated !== record) store.write('commitments', records.map((entry) => (entry === record ? updated : entry)));
+  } catch {
+    $('review-error').textContent = 'Could not save. Nothing was changed. This browser is blocking storage or it is full.';
+    return;
+  }
+  setItemState(insight, 'linked');
+  updateInsight(insight, { state: 'approved', form: null }, {
+    message: updated === record ? 'Already recorded. Nothing was added twice.' : 'Ledger updated.',
+  });
+}
+
+function insightSummary() {
+  const { insights } = review;
+  const recognised = new Set(insights.filter((insight) => insight.relationship !== 'UNCERTAIN').map((insight) => insight.selected_id)).size;
+  const unclear = insights.filter((insight) => insight.relationship === 'UNCERTAIN').length;
+  const fresh = review.items.filter((item) => !insights.some((insight) => insight.item_id === item.id)).length + review.added;
+  return [
+    recognised && `${plural(recognised, 'existing commitment')} recognized`,
+    ...Object.entries(CHANGE_TEXT).map(([key, { summary }]) => {
+      const count = insights.filter((insight) => insight.relationship !== 'UNCERTAIN' && key in insight.changes).length;
+      return count > 0 && plural(count, summary);
+    }),
+    unclear && `${plural(unclear, 'possible match')} to check`,
+    fresh && plural(fresh, 'new commitment'),
+  ].filter(Boolean);
+}
+
+function renderInsightSection() {
+  const failed = review.compare_failed
+    ? [el('p', { className: 'notice', textContent: 'The AI comparison did not finish, so your extracted commitments are unchanged. '
+      + (review.insights.length ? 'The matches below are based on similar wording only.' : 'No closely worded matches were found either.')
+      + ' Completions and blockers may have been missed.' })] : [];
+  if (!review.insights.length) return failed;
+  const finished = review.insights.filter((insight) => insight.state !== 'pending');
+  return [
+    ...failed,
+    el('section', { className: 'group cross-meeting' },
+      el('h2', {}, icon('icon-nodes'), 'Cross-meeting insights'),
+      el('ul', { className: 'insight-summary' }, ...insightSummary().map((textContent) => el('li', { textContent }))),
+      el('ul', { className: 'cards' }, ...pendingInsights().map(renderInsight)),
+      ...(finished.length ? [el('ul', { className: 'insight-done' }, ...finished.map((insight) => el('li', {},
+        badge(...{ approved: ['Approved', 'success', 'icon-check'], rejected: ['Not applied', 'neutral', 'icon-close'], separate: ['Kept separate', 'neutral', 'icon-close'] }[insight.state]),
+        el('span', { textContent: findRecord(insight.selected_id)?.text || itemFor(insight)?.text || insight.source_quote }))))] : [])),
+  ];
+}
+
+const isBlockedNow = (record) => Boolean(record.blocker) && record.status !== 'done';
+const recordStatus = (record) => STATUS_LABELS[classify(record, todayIso())] + (isBlockedNow(record) ? ', blocked' : '');
+
+function meetingName(record) {
+  return store.read('meetings').find((meeting) => meeting?.id === record.meeting_id)?.title || 'Unknown meeting';
+}
+
+function changeFacts(record, changes) {
+  const facts = [];
+  if (changes.due_date) {
+    facts.push(['Previous deadline', record.due_date ? longDate(record.due_date) : 'No date'], ['Proposed deadline', longDate(changes.due_date)]);
+    if (record.due_date) {
+      const days = daysBetween(record.due_date, changes.due_date);
+      facts.push([days > 0 ? 'Deadline extension' : 'Deadline acceleration', plural(Math.abs(days), 'day')]);
+    }
+    facts.push(['Previous extensions', String(countEvents(record, 'deadline_extended'))]);
+  }
+  if (changes.owner) facts.push(['Previous owner', record.owner || 'Unassigned'], ['Proposed owner', changes.owner]);
+  if (changes.priority) facts.push(['Previous priority', record.priority ? capitalize(record.priority) : 'None'], ['Proposed priority', capitalize(changes.priority)]);
+  if (changes.blocker) facts.push(['Blocker', changes.blocker]);
+  if (changes.completed) {
+    facts.push(['Current status', recordStatus(record)], ['Proposed status', 'Completed'],
+      ['Reported completion date', changes.completed.on ? longDate(changes.completed.on) : 'Not stated']);
+  }
+  return facts;
+}
+
+function renderInsight(insight) {
+  const card = el('li', { className: 'card insight-card' });
+  card.dataset.insight = insight.id;
+  const record = findRecord(insight.selected_id);
+  const item = itemFor(insight);
+  const separate = item ? [actionButton('Create separate commitment', () => separateInsight(insight))] : [];
+  const newQuote = sourceQuote({ source_quote: insight.source_quote }, 'From the new meeting');
+  const byWording = insight.fallback ? [badge('Matched by wording only', 'neutral')] : [];
+
+  if (!record) {
+    const options = insight.candidate_ids.map(findRecord).filter(Boolean);
+    card.append(
+      el('div', { className: 'badges' }, badge(options.length ? 'Possible match' : 'No longer in your ledger', 'warning', 'icon-alert'), ...byWording),
+      el('h3', { textContent: options.length ? 'Is this about a commitment you already track?' : 'The matching commitment was deleted.' }),
+      ...(item ? [el('p', { className: 'status', textContent: `New: ${item.text}` })] : []),
+      ...newQuote,
+      ...(insight.uncertainty ? [el('p', { className: 'hint', textContent: insight.uncertainty })] : []),
+      el('ul', { className: 'candidates' }, ...options.map((option) => el('li', {},
+        el('div', {},
+          el('strong', { textContent: option.text }),
+          el('span', { className: 'hint', textContent: `${option.owner || 'Unassigned'}, due ${option.due_date ? shortDate(option.due_date) : 'no date'}, ${meetingName(option)}, ${recordStatus(option)}` })),
+        actionButton('Choose', () => updateInsight(insight, { selected_id: option.id }), 'confirm small')))),
+      el('div', { className: 'card-actions' }, ...separate,
+        actionButton(options.length && !item ? 'None of these' : 'Dismiss suggestion', () => rejectInsight(insight))));
+    return card;
+  }
+
+  const changes = effectiveChanges(record, insight.changes);
+  const kinds = Object.keys(changes);
+  const text = kinds.length > 1 ? SEVERAL_TEXT : CHANGE_TEXT[kinds[0]] || DUPLICATE_TEXT;
+  const isDone = record.status === 'done';
+  // Completing must not skip the required owner and date
+  const isStuck = Boolean(changes.completed) && isMissingDetails({ ...record, ...changes });
+  const approve = actionButton(text.approve, () => approveInsight(insight), 'confirm');
+  approve.disabled = isStuck;
+
+  const reopen = [];
+  if (isDone) {
+    const checkbox = el('input', { type: 'checkbox', id: `${insight.id}-reopen`, checked: Boolean(insight.reopen) });
+    checkbox.addEventListener('change', () => { insight.reopen = checkbox.checked; });
+    reopen.push(el('div', { className: 'checkbox' }, checkbox,
+      el('label', { htmlFor: checkbox.id, textContent: 'This commitment is already completed. Reopen it as well.' })));
+  }
+
+  card.append(
+    el('div', { className: 'badges' }, badge(text.title, 'info', 'icon-nodes'), ...byWording, ...(insight.edited ? [badge('Edited by you', 'neutral')] : [])),
+    el('h3', { className: 'card-text', textContent: record.text }),
+    ...(kinds.length ? [] : [el('p', { className: 'status', textContent: 'This commitment may already exist in your ledger.' })]),
+    factList('facts change-facts', [
+      ...changeFacts(record, changes),
+      ...(changes.owner ? [] : [['Owner', record.owner || 'Unassigned']]),
+      ...(changes.due_date ? [] : [['Due date', record.due_date ? shortDate(record.due_date) : 'No date']]),
+      ['Original meeting', meetingName(record)],
+      ['Match confidence', insight.confidence === null ? 'Not available' : `${insight.confidence}% (AI estimate)`],
+    ]),
+    ...(insight.explanation ? [el('p', { className: 'explanation', textContent: insight.explanation })] : []),
+    ...(insight.uncertainty ? [el('p', { className: 'explanation', textContent: `Please check: ${insight.uncertainty}` })] : []),
+    ...newQuote,
+    ...sourceQuote(record, 'From the original meeting'),
+    ...reopen,
+    ...(isStuck ? [el('p', { className: 'field-error', textContent: 'Add the missing owner or date in the ledger before completing this.' })] : []),
+    ...(insight.form ? [insightForm(insight, kinds)] : [el('div', { className: 'card-actions' },
+      approve,
+      ...(kinds.length ? [actionButton(text.edit, () => updateInsight(insight, { form: { ...changes } }))] : []),
+      actionButton(text.keep, () => rejectInsight(insight)),
+      ...(insight.candidate_ids.length > 1 ? [actionButton('Choose another', () => updateInsight(insight, { selected_id: null }))] : []),
+      ...separate)]));
+  return card;
+}
+
+// Edits the proposed values. Approving is still a separate step.
+function insightForm(insight, kinds) {
+  const { form } = insight;
+  const error = el('p', { className: 'field-error' });
+  error.setAttribute('role', 'alert');
+  const fields = kinds.map((key) => {
+    let input;
+    if (key === 'priority') input = el('select', {}, ...PRIORITY_ORDER.map((value) => el('option', { value, textContent: capitalize(value) })));
+    else input = el('input', { type: ['due_date', 'completed'].includes(key) ? 'date' : 'text', maxLength: 200, autocomplete: 'off' });
+    input.id = `${insight.id}-${key}`;
+    if (key === 'completed') input.max = review.meeting.date;
+    input.value = key === 'completed' ? form.completed.on || '' : form[key];
+    input.addEventListener('input', () => { form[key] = key === 'completed' ? { on: input.value || null } : input.value.trim(); });
+    return el('div', { className: 'field' }, el('label', { htmlFor: input.id, textContent: CHANGE_TEXT[key].field }), input);
+  });
+  const node = el('form', { className: 'edit-form', noValidate: true }, ...fields, error,
+    el('div', { className: 'card-actions' },
+      el('button', { type: 'submit', className: 'secondary confirm', textContent: 'Save proposal' }),
+      actionButton('Cancel', () => updateInsight(insight, { form: null }))));
+  node.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const problem = ('owner' in form && !cleanOwner(form.owner) && 'Please enter an owner.')
+      || ('due_date' in form && !isValidDate(form.due_date) && 'Please select a due date.')
+      || ('blocker' in form && !form.blocker && 'Please describe the blocker.')
+      || (form.completed?.on > review.meeting.date && 'The completion date cannot be after the meeting.');
+    if (problem) {
+      error.textContent = problem;
+      return;
+    }
+    updateInsight(insight, { changes: { ...insight.changes, ...form }, form: null, edited: true }, { message: 'Proposal updated. Approve it to change the ledger.' });
+  });
+  return node;
 }
 
 function renderCard(item) {
@@ -526,10 +970,10 @@ function actionButton(label, onClick, extraClass = '') {
   return button;
 }
 
-function sourceQuote(item) {
+function sourceQuote(item, caption = 'Source from meeting notes') {
   return item.source_quote
     ? [el('figure', { className: 'source' },
-      el('figcaption', { textContent: 'Source from meeting notes' }),
+      el('figcaption', { textContent: caption }),
       el('blockquote', { textContent: item.source_quote }))]
     : [];
 }
@@ -700,7 +1144,7 @@ function editView(item) {
 }
 
 function toLedgerRecord(item) {
-  return {
+  const record = {
     id: item.id,
     meeting_id: review.meeting.id,
     text: item.text,
@@ -721,7 +1165,9 @@ function toLedgerRecord(item) {
     human_edited: isHumanEdited(item),
     confirmed_at: item.confirmed_at,
     validation_issues: item.issues_found,
+    ...(review.meeting.demo_id && { demo_id: review.meeting.demo_id }),
   };
+  return { ...record, history: [createdEvent(record, review.meeting, record.created_at)] };
 }
 
 // The disabled button is only a hint. This is where the rules are enforced.
@@ -789,7 +1235,7 @@ function setFilters(changes) {
 
 // The active filters in words, for the result count and the follow-up summary
 function describeFilters() {
-  const { search, owner, status, priority, meeting, due } = ledger.filters;
+  const { search, owner, status, priority, meeting, due, signal } = ledger.filters;
   return [
     search.trim() && `matching "${search.trim()}"`,
     owner !== 'all' && (owner === 'none' ? 'Unassigned' : owner.slice('name:'.length)),
@@ -797,6 +1243,7 @@ function describeFilters() {
     priority !== 'all' && `${capitalize(priority)} priority`,
     meeting !== 'all' && meeting,
     due !== 'all' && (due === 'today' ? 'Due today' : 'Due in next 7 days'),
+    signal !== 'all' && SIGNALS[signal].filter,
   ].filter(Boolean).join(', ');
 }
 
@@ -835,6 +1282,7 @@ function renderLedger() {
 
   renderFilterControls(items);
   renderDashboard(ledgerMetrics(items, today));
+  renderSignals(items);
 
   const visible = sortItems(filterItems(items, ledger.filters, today), ledger.sort);
   const scope = describeFilters();
@@ -868,6 +1316,24 @@ function renderDashboard(metrics) {
   $('oldest-empty').hidden = Boolean(oldest);
   $('oldest-more').hidden = !oldest;
   $('oldest-detail').textContent = oldest ? `${oldest.text} (${oldest.owner})` : '';
+}
+
+// Hidden until a later meeting, or an edit, has changed something
+function renderSignals(items) {
+  const counts = signalCounts(items.filter((item) => !item.is_draft).map((item) => item.record));
+  $('signals').hidden = Object.values(counts).every((count) => !count);
+  $('signal-row').replaceChildren(...Object.entries(SIGNALS).map(([key, { label, unit }]) => {
+    const button = el('button', { type: 'button', className: 'insight' },
+      el('span', { className: 'insight-label', textContent: label }),
+      el('span', { className: 'insight-value', textContent: plural(counts[key], unit) }));
+    button.disabled = !counts[key];
+    button.setAttribute('aria-pressed', String(ledger.filters.signal === key));
+    button.addEventListener('click', () => {
+      setFilters({ signal: ledger.filters.signal === key ? 'all' : key, status: 'all', due: 'all' });
+      $('signal-row').children[Object.keys(SIGNALS).indexOf(key)].focus({ preventScroll: true });
+    });
+    return button;
+  }));
 }
 
 function initials(name) {
@@ -921,7 +1387,7 @@ function renderLedgerItem(item) {
   };
   const row = el('tr', { className: 'ledger-row' },
     cell('', 'col-check', checkbox),
-    cell('', 'col-title', title, el('span', { className: 'row-meeting', textContent: item.meeting_title })),
+    cell('', 'col-title', title, el('span', { className: 'row-meeting', textContent: item.meeting_title }), ...rowTags(item)),
     cell('Owner', 'col-owner', ownerCell(item)),
     cell('Due date', 'col-due', ...dueCell(item)),
     cell('Priority', 'col-priority', item.priority ? badge(capitalize(item.priority), PRIORITY_TONES[item.priority]) : '—'),
@@ -942,6 +1408,35 @@ function renderLedgerItem(item) {
   return body;
 }
 
+function rowTags(item) {
+  const { signals } = item;
+  const times = (count) => (count === 1 ? 'once' : count === 2 ? 'twice' : `${count} times`);
+  const labels = [
+    signals.blocked && ['Blocked', 'warning'],
+    signals.meetings > 1 && [`Discussed in ${signals.meetings} meetings`],
+    signals.extensions > 0 && [`Deadline extended ${times(signals.extensions)}`],
+    signals.owner_changes > 0 && ['Ownership changed'],
+  ].filter(Boolean);
+  if (!labels.length && !item.record.demo_id) return [];
+  return [el('span', { className: 'row-tags' },
+    ...(item.record.demo_id ? [el('span', { className: 'tag', textContent: 'Demo' })] : []),
+    ...labels.map(([textContent, tone = '']) => {
+      const button = el('button', { type: 'button', className: `tag ${tone}`, textContent });
+      button.setAttribute('aria-label', `${textContent}. Show history for ${item.text}`);
+      button.addEventListener('click', () => openHistory(item));
+      return button;
+    }))];
+}
+
+function openHistory(item) {
+  ledger.forms.delete(item.id);
+  ledger.expanded.add(item.id);
+  renderLedger();
+  const heading = $(`history-${item.id}`);
+  heading.scrollIntoView({ block: 'center' });
+  heading.focus({ preventScroll: true });
+}
+
 function itemActions(item) {
   const menuButton = (label, onClick, className = '') => {
     const button = el('button', { type: 'button', className, textContent: label });
@@ -959,6 +1454,7 @@ function itemActions(item) {
         ? menuButton('Reopen', () => setDone(item, false))
         : menuButton('Mark complete', () => setDone(item, true)),
     ]),
+    ...(item.signals.blocked ? [menuButton('Resolve blocker', () => resolveBlocker(item))] : []),
     // A draft is dismissed in Review, where the decision is recorded
     ...(item.is_draft ? [] : [menuButton('Delete', () => deleteCommitment(item), 'destructive')])));
   return item.status === 'attention'
@@ -1009,13 +1505,71 @@ function itemDetails(item) {
     ['Verification', verified],
     ['Confirmed', formatTimestamp(record.confirmed_at)],
     ['Completed', item.status === 'completed' && formatTimestamp(record.done_at)],
+    ['Reported completed on', item.status === 'completed' && isValidDate(record.reported_done_on) && shortDate(record.reported_done_on)],
+    ['Blocked by', item.signals.blocked && record.blocker.reason],
   ].filter(([, value]) => value);
   return [
     el('p', { className: 'full-text', textContent: item.text }),
     factList('facts', facts),
     ...sourceQuote(record),
+    ...(item.is_draft ? [] : [commitmentHistory(item)]),
     ...correctionDetails(item),
   ];
+}
+
+const EVENT_TITLES = {
+  created: 'Commitment created',
+  discussed: 'Discussed again',
+  deadline_extended: 'Deadline extended',
+  deadline_moved_earlier: 'Deadline moved earlier',
+  deadline_set: 'Deadline set',
+  owner_changed: 'Ownership changed',
+  priority_changed: 'Priority changed',
+  description_changed: 'Description changed',
+  blocked: 'Blocked',
+  blocker_resolved: 'Blocker resolved',
+  completed: 'Completion confirmed',
+  reopened: 'Reopened',
+};
+
+function eventDetail({ type, before, after }) {
+  const date = (iso) => (isValidDate(iso) ? shortDate(iso) : 'No date');
+  if (type === 'created') return `${after.owner} agreed to: ${after.text}. Due ${date(after.due_date)}.`;
+  if (type.startsWith('deadline_')) {
+    const days = isValidDate(before.due_date) ? daysBetween(before.due_date, after.due_date) : 0;
+    return `${date(before.due_date)} → ${date(after.due_date)}${days ? ` (${days > 0 ? '+' : '−'}${plural(Math.abs(days), 'day')})` : ''}`;
+  }
+  if (type === 'owner_changed') return `${before.owner || 'Unassigned'} → ${after.owner}`;
+  if (type === 'priority_changed') return `${before.priority ? capitalize(before.priority) : 'None'} → ${capitalize(after.priority)}`;
+  if (type === 'description_changed') return `${before.text} → ${after.text}`;
+  if (type === 'blocked') return after.blocker;
+  if (type === 'blocker_resolved') return before.blocker;
+  if (type === 'completed' && after.reported_on) return `Reported finished on ${date(after.reported_on)}`;
+  return '';
+}
+
+function commitmentHistory({ id, record }) {
+  const history = historyOf(record);
+  const heading = el('h3', { id: `history-${id}`, tabIndex: -1, textContent: 'Commitment history' });
+  const isComplete = history.some((event) => event.type === 'created');
+  return el('section', { className: 'history' }, heading,
+    ...(isComplete ? [] : [el('p', { className: 'hint', textContent: 'Earlier history was not recorded for this commitment.' })]),
+    el('ol', { className: 'timeline' }, ...history.map((event) => {
+      const day = event.meeting_date || localDay(event.recorded_at);
+      const detail = eventDetail({ ...event, before: event.before || {}, after: event.after || {} });
+      return el('li', {},
+        el('p', { className: 'hint', textContent: day ? longDate(day) : 'Date unknown' }),
+        el('p', { className: 'event-title', textContent: EVENT_TITLES[event.type] || 'Updated' }),
+        ...(detail ? [el('p', { textContent: detail })] : []),
+        ...(event.source_quote && event.type !== 'created' ? [el('blockquote', { textContent: event.source_quote })] : []),
+        el('p', { className: 'hint', textContent: event.meeting_title ? `Meeting: ${event.meeting_title}` : 'Changed in the ledger' }));
+    })));
+}
+
+function resolveBlocker(item) {
+  if (changeCommitment(item, { blocker: null })) toast('Blocker resolved.', () => restoreCommitment(item));
+  renderLedger();
+  focusItem(item.id);
 }
 
 // Only for items saved with the AI's original answer
@@ -1076,7 +1630,7 @@ function ledgerForm(item) {
     onCancel: () => closeLedgerForm(item.id),
     onSave: (values) => {
       const confirmation = resolving ? { human_verified: true, confirmed_at: new Date().toISOString() } : {};
-      if (!updateCommitment(item.id, { ...values, ...confirmation })) return;
+      if (!changeCommitment(item, values, confirmation)) return;
       closeLedgerForm(item.id);
       toast(resolving ? 'Commitment confirmed.' : 'Commitment updated.');
     },
@@ -1094,20 +1648,29 @@ function saveCommitments(change) {
   }
 }
 
-const updateCommitment = (id, changes) => saveCommitments((records) =>
-  records.map((record) => (record?.id === id ? { ...record, ...changes } : record)));
+const replaceCommitment = (id, replace) => saveCommitments((records) =>
+  records.map((record) => (record?.id === id ? replace(record) : record)));
+
+// A change made by hand in the ledger. It goes into the history too, so the timeline has no gaps.
+const changeCommitment = (item, changes, extra = {}) => replaceCommitment(item.id, (record) => ({
+  ...applyChanges(record, changes, { id: newId(), now: new Date().toISOString() }), ...extra,
+}));
+
+// Undo puts back the exact record from before the change
+function restoreCommitment(item) {
+  replaceCommitment(item.id, () => item.record);
+  renderLedger();
+}
 
 function setDone(item, done) {
-  const { status, done_at = null } = item.record;
   const refresh = () => {
     renderLedger();
     ($(`done-${item.id}`) || $('search')).focus({ preventScroll: true });
   };
   if (item.status !== 'attention') {
-    const saved = updateCommitment(item.id, { status: done ? 'done' : 'open', done_at: done ? new Date().toISOString() : null });
-    if (saved) {
+    if (changeCommitment(item, done ? { completed: { on: null } } : { reopened: true })) {
       toast(done ? 'Commitment completed.' : 'Commitment reopened.', () => {
-        updateCommitment(item.id, { status, done_at });
+        restoreCommitment(item);
         refresh();
       });
     }
@@ -1150,7 +1713,7 @@ $('copy').addEventListener('click', async () => {
 for (const card of document.querySelectorAll('.summary-card')) {
   card.addEventListener('click', () => {
     const { status } = card.dataset;
-    setFilters({ status: ledger.filters.status === status ? 'all' : status, due: 'all' });
+    setFilters({ status: ledger.filters.status === status ? 'all' : status, due: 'all', signal: 'all' });
   });
 }
 for (const [id, due] of [['due-today', 'today'], ['due-week', 'week']]) {
@@ -1207,29 +1770,68 @@ function factList(className, facts) {
     el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: value }))));
 }
 
+const formatSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
 function renderRuns() {
   const titles = new Map(store.read('meetings').map((meeting) => [meeting.id, meeting.title]));
-  const runs = store.read('runs').reverse();
-  const total = (key) => runs.reduce((sum, run) => sum + run[key], 0);
+  const all = store.read('runs').reverse();
+  const runs = all.filter((run) => run.type !== 'reconciliation'); // older runs have no type
+  const comparisons = all.filter((run) => run.type === 'reconciliation');
+  const byMeeting = new Map(comparisons.map((run) => [run.meeting_id, run]));
+  const total = (list, key) => list.reduce((sum, run) => sum + (run[key] || 0), 0);
   $('run-totals').replaceChildren(...factList('', [
     ['Total extractions', runs.length],
-    ['Average latency', runs.length ? `${(total('latency_ms') / runs.length / 1000).toFixed(1)} s` : '—'],
-    ['Average estimated cost', runs.length ? formatCost(total('cost_usd') / runs.length) : '—'],
-    ['Total estimated cost', runs.length ? formatCost(total('cost_usd')) : '—'],
+    ['Average latency', runs.length ? formatSeconds(total(runs, 'latency_ms') / runs.length) : '—'],
+    ['Average extraction cost', runs.length ? formatCost(total(runs, 'cost_usd') / runs.length) : '—'],
+    ['Average cost per meeting', runs.length ? formatCost(total(all, 'cost_usd') / runs.length) : '—'],
+    ['Total estimated cost', runs.length ? formatCost(total(all, 'cost_usd')) : '—'],
   ]).children);
+  renderComparisons(comparisons, total);
   $('runs-empty').hidden = runs.length > 0;
   $('runs').hidden = !runs.length;
-  $('runs').replaceChildren(...runs.map((run) => el('li', { className: 'run' },
-    el('p', { className: 'run-title', textContent: titles.get(run.meeting_id) || 'Unknown meeting' }),
-    el('p', { className: 'row-meta' },
-      el('span', { textContent: new Date(run.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }),
-      el('span', { textContent: run.model })),
-    factList('facts', [
-      ['Input tokens', run.input_tokens.toLocaleString()],
-      ['Output tokens', run.output_tokens.toLocaleString()],
-      ['Estimated cost', formatCost(run.cost_usd)],
-      ['Latency', `${run.latency_ms.toLocaleString()} ms`],
-    ]))));
+  $('runs').replaceChildren(...runs.map((run) => {
+    const comparison = byMeeting.get(run.meeting_id);
+    return el('li', { className: 'run' },
+      el('p', { className: 'run-title', textContent: titles.get(run.meeting_id) || 'Unknown meeting' }),
+      el('p', { className: 'row-meta' },
+        el('span', { textContent: new Date(run.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }),
+        el('span', { textContent: run.model })),
+      ...(comparison ? [el('p', { className: 'run-step', textContent: 'Commitment extraction' })] : []),
+      runFacts(run),
+      ...(comparison ? [
+        el('p', { className: 'run-step', textContent: 'Cross-meeting comparison' }),
+        comparison.fallback
+          ? el('p', { className: 'status', textContent: 'The AI comparison failed, so matches used wording only. No usage was reported.' })
+          : runFacts(comparison),
+        el('p', { className: 'status', textContent: `Meeting total: ${formatCost(run.cost_usd + (comparison.cost_usd || 0))}` }),
+      ] : []));
+  }));
+}
+
+function runFacts(run) {
+  return factList('facts', [
+    ['Input tokens', run.input_tokens.toLocaleString()],
+    ['Output tokens', run.output_tokens.toLocaleString()],
+    ['Estimated cost', formatCost(run.cost_usd)],
+    ['Latency', `${run.latency_ms.toLocaleString()} ms`],
+  ]);
+}
+
+function renderComparisons(comparisons, total) {
+  const matches = store.read('matches');
+  const inMatchState = (...states) => matches.filter((match) => states.includes(match.state)).length;
+  const completed = comparisons.filter((run) => !run.fallback);
+  $('comparison-group').hidden = !comparisons.length;
+  $('comparison-totals').replaceChildren(...factList('', [
+    ['AI comparisons', completed.length],
+    ['Candidates evaluated', total(comparisons, 'candidates')],
+    ['Matches suggested', total(comparisons, 'matches')],
+    ['Approved', inMatchState('approved')],
+    ['Rejected', inMatchState('rejected', 'separate')],
+    ['Wording-only fallbacks', comparisons.length - completed.length],
+    ['Average latency', completed.length ? formatSeconds(total(completed, 'latency_ms') / completed.length) : '—'],
+    ['Total estimated cost', completed.length ? formatCost(total(completed, 'cost_usd')) : '—'],
+  ]).children);
 }
 
 function renderInsights() {
@@ -1256,9 +1858,12 @@ function openStats() {
 async function showEvalIfEnabled() {
   try {
     const response = await fetch('/api/eval');
-    $('eval-card').hidden = !(await response.json()).enabled;
+    const { enabled } = await response.json();
+    $('eval-card').hidden = !enabled;
+    $('match-eval-card').hidden = !enabled;
   } catch {
     $('eval-card').hidden = true;
+    $('match-eval-card').hidden = true;
   }
 }
 
@@ -1336,7 +1941,73 @@ $('run-eval').addEventListener('click', async () => {
   }
 });
 
+/* Matching eval */
+
+const RELATIONSHIP_NAMES = {
+  POSSIBLE_DUPLICATE: 'Same commitment', DEADLINE_CHANGED: 'Deadline change', OWNER_CHANGED: 'Ownership change',
+  PRIORITY_CHANGED: 'Priority change', COMPLETION_REPORTED: 'Completed', BLOCKER_REPORTED: 'Blocked',
+  MULTIPLE_CHANGES: 'Several changes', UNCERTAIN: 'Unclear, ask a person',
+};
+
+function showMatchScores(result) {
+  const score = (key) => (Number.isFinite(result?.[key]) ? formatPercent(result[key]) : '—');
+  $('match-eval-scores').replaceChildren(...factList('', [
+    ['Precision', score('precision')],
+    ['Recall', score('recall')],
+    ['F1', score('f1')],
+    ['Right commitment', score('selection_accuracy')],
+    ['Right relationship', score('relationship_accuracy')],
+    ['Right field changes', score('field_accuracy')],
+  ]).children);
+}
+
+function renderMatchCase({ id, notes, names, error, matched = [], missed = [], extra = [] }) {
+  const name = id.replaceAll('-', ' ');
+  const describe = (match) => {
+    if (!match) return 'No match';
+    const values = Object.entries(match.changes).map(([key, value]) =>
+      (key === 'completed' ? `finished ${value.on ? shortDate(value.on) : '(no date)'}` : key === 'due_date' ? shortDate(value) : value));
+    return `${RELATIONSHIP_NAMES[match.relationship]}: ${match.candidate_ids.map((key) => names[key]).join(' or ')}${values.length ? ` (${values.join(', ')})` : ''}`;
+  };
+  const pairs = [...matched, ...missed.map((expected) => ({ expected })), ...extra.map((predicted) => ({ predicted }))];
+  const wrong = missed.length + extra.length + matched.filter(({ expected, predicted }) => expected.relationship !== predicted.relationship).length;
+  return el('details', { className: 'eval-case' },
+    el('summary', {},
+      el('span', { className: 'eval-name', textContent: capitalize(name) }),
+      el('span', { className: 'eval-result', textContent: error ? 'Did not run' : wrong ? 'Differs from expected' : 'As expected' })),
+    el('p', { className: 'eval-notes', textContent: notes }),
+    ...(error ? [el('p', { className: 'error', textContent: error })] : []),
+    ...pairs.map(({ expected, predicted }) => factList('comparison', [['Expected', describe(expected)], ['AI found', describe(predicted)]])),
+    ...(!error && !pairs.length ? [el('p', { className: 'status', textContent: 'No match expected, and the AI found none.' })] : []));
+}
+
+$('run-match-eval').addEventListener('click', async () => {
+  const button = $('run-match-eval');
+  button.disabled = true;
+  button.textContent = 'Running matching eval…';
+  $('match-eval-error').textContent = '';
+  $('match-eval-status').textContent = 'This can take up to a minute.';
+  $('match-eval-cases').hidden = true;
+  showMatchScores(null);
+  try {
+    const result = await postJson('/api/reconcile-eval', {});
+    showMatchScores(result);
+    $('match-eval-cases').replaceChildren(el('h3', { textContent: 'Case by case' }), ...result.cases.map(renderMatchCase));
+    $('match-eval-cases').hidden = false;
+    $('match-eval-status').textContent = `${result.matched} matched, ${result.missed} missed, ${plural(result.extra, 'false match')}. `
+      + `This eval cost ${formatCost(result.cost_usd)}, with an average of ${formatSeconds(result.average_latency_ms)} per case.`
+      + (result.cases_failed ? ` ${result.cases_failed} of ${result.cases_total} cases failed to run and are not counted.` : '');
+  } catch (error) {
+    $('match-eval-status').textContent = '';
+    $('match-eval-error').textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Run matching eval';
+  }
+});
+
 showScores(null);
+showMatchScores(null);
 restoreDraft();
 renderReview();
 updateWordCount();

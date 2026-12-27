@@ -1,0 +1,672 @@
+[
+  {
+    "id": "exact-duplicate",
+    "meeting_date": "2027-01-11",
+    "notes": "Finance weekly\nPriya: I will submit the revised financial budget by January 15.\nTom: Travel costs were flat this month.",
+    "commitments": [
+      {
+        "text": "Submit the revised financial budget",
+        "owner": "Priya",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "source_quote": "Priya: I will submit the revised financial budget by January 15."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "budget",
+        "text": "Submit revised financial budget",
+        "owner": "Priya",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "audit",
+        "text": "Send the audit evidence to the external auditors",
+        "owner": "Tom",
+        "due_date": "2027-01-20",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "budget"
+        ],
+        "relationship": "POSSIBLE_DUPLICATE",
+        "changes": {}
+      }
+    ]
+  },
+  {
+    "id": "paraphrased-duplicate",
+    "meeting_date": "2027-01-11",
+    "notes": "People ops sync\nNadia will get the onboarding guide written up for new engineers by January 22.\nWe liked the new office layout.",
+    "commitments": [
+      {
+        "text": "Write up the onboarding guide for new engineers",
+        "owner": "Nadia",
+        "due_date": "2027-01-22",
+        "priority": "medium",
+        "source_quote": "Nadia will get the onboarding guide written up for new engineers by January 22."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "guide",
+        "text": "Draft the engineering onboarding guide",
+        "owner": "Nadia",
+        "due_date": "2027-01-22",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "laptops",
+        "text": "Order laptops for new engineers",
+        "owner": "Omar",
+        "due_date": "2027-01-18",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "guide"
+        ],
+        "relationship": "POSSIBLE_DUPLICATE",
+        "changes": {}
+      }
+    ]
+  },
+  {
+    "id": "deadline-extension",
+    "meeting_date": "2027-01-11",
+    "notes": "Finance weekly\nPriya: I need more time on the revised financial budget. I will deliver it by January 22.",
+    "commitments": [
+      {
+        "text": "Deliver the revised financial budget",
+        "owner": "Priya",
+        "due_date": "2027-01-22",
+        "priority": "medium",
+        "source_quote": "I will deliver it by January 22."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "budget",
+        "text": "Submit revised financial budget",
+        "owner": "Priya",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "forecast",
+        "text": "Send the Q2 headcount forecast",
+        "owner": "Priya",
+        "due_date": "2027-01-29",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "budget"
+        ],
+        "relationship": "DEADLINE_CHANGED",
+        "changes": {
+          "due_date": "2027-01-22"
+        }
+      }
+    ]
+  },
+  {
+    "id": "deadline-acceleration",
+    "meeting_date": "2027-01-11",
+    "notes": "Sales standup\nLeo: The client moved the demo up, so I will have the pricing proposal ready by January 13 instead.",
+    "commitments": [
+      {
+        "text": "Finish the pricing proposal",
+        "owner": "Leo",
+        "due_date": "2027-01-13",
+        "priority": "medium",
+        "source_quote": "Leo: The client moved the demo up, so I will have the pricing proposal ready by January 13 instead."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "pricing",
+        "text": "Prepare the pricing proposal for Northwind",
+        "owner": "Leo",
+        "due_date": "2027-01-19",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "pricing"
+        ],
+        "relationship": "DEADLINE_CHANGED",
+        "changes": {
+          "due_date": "2027-01-13"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ownership-transfer",
+    "meeting_date": "2027-01-11",
+    "notes": "Release planning\nJames: I will take over the deployment checklist from Alex. The deadline stays the same.",
+    "commitments": [
+      {
+        "text": "Prepare the deployment checklist",
+        "owner": "James",
+        "due_date": null,
+        "priority": "medium",
+        "source_quote": "I will take over the deployment checklist from Alex."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "checklist",
+        "text": "Prepare deployment checklist",
+        "owner": "Alex",
+        "due_date": "2027-01-20",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "notes",
+        "text": "Write the release notes",
+        "owner": "James",
+        "due_date": "2027-01-20",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "checklist"
+        ],
+        "relationship": "OWNER_CHANGED",
+        "changes": {
+          "owner": "James"
+        }
+      }
+    ]
+  },
+  {
+    "id": "completion-report",
+    "meeting_date": "2027-01-11",
+    "notes": "Security review\nRachel confirmed that the security assessment was completed yesterday.\nNext review is in March.",
+    "commitments": [],
+    "candidates": [
+      {
+        "id": "assessment",
+        "text": "Complete security assessment",
+        "owner": "Rachel",
+        "due_date": "2027-01-12",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "training",
+        "text": "Schedule security awareness training",
+        "owner": "Rachel",
+        "due_date": "2027-01-25",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "assessment"
+        ],
+        "relationship": "COMPLETION_REPORTED",
+        "changes": {
+          "completed": {
+            "on": "2027-01-10"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "blocker-report",
+    "meeting_date": "2027-01-11",
+    "notes": "Procurement check-in\nMichael cannot finish the vendor assessment until legal approves the contract.",
+    "commitments": [],
+    "candidates": [
+      {
+        "id": "vendor",
+        "text": "Complete vendor assessment",
+        "owner": "Michael",
+        "due_date": "2027-01-14",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "contract",
+        "text": "Send the lease contract to facilities",
+        "owner": "Ana",
+        "due_date": "2027-01-14",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "vendor"
+        ],
+        "relationship": "BLOCKER_REPORTED",
+        "changes": {
+          "blocker": "Waiting for legal to approve the contract"
+        }
+      }
+    ]
+  },
+  {
+    "id": "priority-change",
+    "meeting_date": "2027-01-11",
+    "notes": "Support triage\nDana: The search outage fix is now our top priority. Ben, please treat it as urgent.\nBen: Understood, still on track for the 14th.",
+    "commitments": [],
+    "candidates": [
+      {
+        "id": "search",
+        "text": "Fix the search outage affecting mobile users",
+        "owner": "Ben",
+        "due_date": "2027-01-14",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "search"
+        ],
+        "relationship": "PRIORITY_CHANGED",
+        "changes": {
+          "priority": "high"
+        }
+      }
+    ]
+  },
+  {
+    "id": "owner-and-deadline-change",
+    "meeting_date": "2027-01-11",
+    "notes": "Platform weekly\nWei: Carlos is on leave, so I am taking over the data migration plan and will finish it by January 28.",
+    "commitments": [
+      {
+        "text": "Finish the data migration plan",
+        "owner": "Wei",
+        "due_date": "2027-01-28",
+        "priority": "medium",
+        "source_quote": "Wei: Carlos is on leave, so I am taking over the data migration plan and will finish it by January 28."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "migration",
+        "text": "Write the data migration plan",
+        "owner": "Carlos",
+        "due_date": "2027-01-21",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "migration"
+        ],
+        "relationship": "MULTIPLE_CHANGES",
+        "changes": {
+          "owner": "Wei",
+          "due_date": "2027-01-28"
+        }
+      }
+    ]
+  },
+  {
+    "id": "different-projects",
+    "meeting_date": "2027-01-11",
+    "notes": "Account review\nInes: I will send the kickoff deck for the Falcon project by January 18.",
+    "commitments": [
+      {
+        "text": "Send the kickoff deck for the Falcon project",
+        "owner": "Ines",
+        "due_date": "2027-01-18",
+        "priority": "medium",
+        "source_quote": "Ines: I will send the kickoff deck for the Falcon project by January 18."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "osprey",
+        "text": "Send the kickoff deck for the Osprey project",
+        "owner": "Ines",
+        "due_date": "2027-01-18",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "different-reporting-periods",
+    "meeting_date": "2027-01-11",
+    "notes": "Finance weekly\nPriya: I will submit the Q2 budget by April 9.",
+    "commitments": [
+      {
+        "text": "Submit the Q2 budget",
+        "owner": "Priya",
+        "due_date": "2027-04-09",
+        "priority": "medium",
+        "source_quote": "Priya: I will submit the Q2 budget by April 9."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "q1",
+        "text": "Submit Q1 budget",
+        "owner": "Priya",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "recurring-weekly-task",
+    "meeting_date": "2027-01-11",
+    "notes": "Ops standup\nOmar: I will submit the weekly status report for January 15.",
+    "commitments": [
+      {
+        "text": "Submit the weekly status report for January 15",
+        "owner": "Omar",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "source_quote": "Omar: I will submit the weekly status report for January 15."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "jan8",
+        "text": "Submit the weekly status report for January 8",
+        "owner": "Omar",
+        "due_date": "2027-01-08",
+        "priority": "medium",
+        "status": "done",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "ambiguous-candidates",
+    "meeting_date": "2027-01-11",
+    "notes": "Partner call\nGrace: The partner contract review is finished.\nEveryone agreed it had taken longer than planned.",
+    "commitments": [],
+    "candidates": [
+      {
+        "id": "acme",
+        "text": "Review the Acme partner contract",
+        "owner": "Grace",
+        "due_date": "2027-01-13",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "globex",
+        "text": "Review the Globex partner contract",
+        "owner": "Grace",
+        "due_date": "2027-01-13",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "acme",
+          "globex"
+        ],
+        "relationship": "UNCERTAIN",
+        "changes": {
+          "completed": {
+            "on": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "completed-item-mentioned-again",
+    "meeting_date": "2027-01-11",
+    "notes": "Security review\nRachel: As I said last week, the security assessment is complete.\nRachel: I will send the penetration test summary to the board by January 20.",
+    "commitments": [
+      {
+        "text": "Send the penetration test summary to the board",
+        "owner": "Rachel",
+        "due_date": "2027-01-20",
+        "priority": "medium",
+        "source_quote": "Rachel: I will send the penetration test summary to the board by January 20."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "assessment",
+        "text": "Complete security assessment",
+        "owner": "Rachel",
+        "due_date": "2027-01-08",
+        "priority": "medium",
+        "status": "done",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "speculative-completion",
+    "meeting_date": "2027-01-11",
+    "notes": "Mobile sync\nYuki: We might finish the accessibility fixes tomorrow if testing goes well.\nPaul: The app store screenshots are done, I uploaded them this morning.",
+    "commitments": [],
+    "candidates": [
+      {
+        "id": "a11y",
+        "text": "Finish the accessibility fixes",
+        "owner": "Yuki",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "shots",
+        "text": "Update the app store screenshots",
+        "owner": "Paul",
+        "due_date": "2027-01-13",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "shots"
+        ],
+        "relationship": "COMPLETION_REPORTED",
+        "changes": {
+          "completed": {
+            "on": "2027-01-11"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "same-owner-unrelated-work",
+    "meeting_date": "2027-01-11",
+    "notes": "Engineering weekly\nMichael: I will write the incident report for Tuesday's outage by January 15.",
+    "commitments": [
+      {
+        "text": "Write the incident report for Tuesday's outage",
+        "owner": "Michael",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "source_quote": "Michael: I will write the incident report for Tuesday's outage by January 15."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "report",
+        "text": "Write the quarterly capacity report",
+        "owner": "Michael",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "api",
+        "text": "Upgrade the payments API",
+        "owner": "Michael",
+        "due_date": "2027-01-15",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "several-possible-owners",
+    "meeting_date": "2027-01-11",
+    "notes": "Launch planning\nSam: Either Lena or Victor will pick up the launch checklist from Alex, we will decide on Thursday.\nAlex: I am still working on the press kit.",
+    "commitments": [],
+    "candidates": [
+      {
+        "id": "launch",
+        "text": "Prepare the launch checklist",
+        "owner": "Alex",
+        "due_date": "2027-01-20",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "press",
+        "text": "Finalize the press kit",
+        "owner": "Alex",
+        "due_date": "2027-01-18",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": [
+      {
+        "candidate_ids": [
+          "launch"
+        ],
+        "relationship": "UNCERTAIN",
+        "changes": {}
+      }
+    ]
+  },
+  {
+    "id": "no-existing-match",
+    "meeting_date": "2027-01-11",
+    "notes": "Events planning\nSophia: I will book the venue for the customer summit by January 29.\nMarketing shared early ideas for the theme.",
+    "commitments": [
+      {
+        "text": "Book the venue for the customer summit",
+        "owner": "Sophia",
+        "due_date": "2027-01-29",
+        "priority": "medium",
+        "source_quote": "Sophia: I will book the venue for the customer summit by January 29."
+      }
+    ],
+    "candidates": [
+      {
+        "id": "news",
+        "text": "Send the customer newsletter",
+        "owner": "Sophia",
+        "due_date": "2027-01-22",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      },
+      {
+        "id": "summit",
+        "text": "Agree the summit budget with finance",
+        "owner": "Farah",
+        "due_date": "2027-01-19",
+        "priority": "medium",
+        "status": "open",
+        "blocker": null,
+        "meeting_date": "2027-01-04"
+      }
+    ],
+    "expected": []
+  }
+]

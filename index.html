@@ -28,6 +28,7 @@
     <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
     <symbol id="icon-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01"/></symbol>
     <symbol id="icon-device" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.5 19.5h19"/></symbol>
+    <symbol id="icon-nodes" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M7.8 10.9l7.9-4.2M7.8 13.1l7.9 4.2"/></symbol>
     <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
     <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6zM8.8 12l2.3 2.3 4.2-4.4"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
@@ -74,6 +75,16 @@
       <li><button type="button" class="step" data-screen="review"><span class="step-dot">2</span>Review<span class="step-state visually-hidden"></span></button></li>
       <li><button type="button" class="step" data-screen="ledger"><span class="step-dot">3</span>Track<span class="step-state visually-hidden"></span></button></li>
     </ol>
+
+    <div id="demo-bar" class="demo-bar" hidden>
+      <div>
+        <p id="demo-title" class="demo-title"></p>
+        <p id="demo-hint" class="hint"></p>
+      </div>
+      <button id="demo-next" type="button" class="secondary confirm">Load next meeting</button>
+      <button id="demo-ledger" type="button" class="secondary confirm">Open the ledger</button>
+      <button id="demo-reset" type="button" class="text-button">Reset demo</button>
+    </div>
 
     <section id="screen-capture" class="screen">
       <div class="hero">
@@ -136,7 +147,8 @@
                     <ul>
                       <li><strong>Masked:</strong> our server replaces email addresses, phone numbers and 13 to 19 digit card numbers with placeholders before the AI sees your notes.</li>
                       <li><strong>Sent to the AI:</strong> the masked notes and the meeting date go to Anthropic's Claude model. The meeting title is not sent.</li>
-                      <li><strong>Stored in this browser:</strong> meeting titles and dates, commitments with the sentence each one came from, and usage figures. The full notes are not stored.</li>
+                      <li><strong>Compared:</strong> if up to 10 ledger commitments look related, their description, owner, dates, priority, status and any blocker are masked the same way and sent too, so repeats and changes can be found.</li>
+                      <li><strong>Stored in this browser:</strong> meeting titles and dates, commitments with the sentence each one came from, each commitment's history, and usage figures. The full notes are not stored.</li>
                       <li><strong>Limits:</strong> masking looks for common patterns. It does not cover names or addresses, and unusual formats can be missed, so leave out anything sensitive.</li>
                     </ul>
                   </details>
@@ -168,6 +180,7 @@
         <summary>What is AI confidence?</summary>
         <p>An AI-generated estimate of extraction confidence. Human review is recommended for uncertain items.</p>
       </details>
+      <div id="cross-meeting"></div>
       <div id="cards"></div>
       <div id="review-actions" class="action-bar">
         <div>
@@ -252,6 +265,10 @@
               </details>
             </div>
           </div>
+          <details id="signals" class="signals" open hidden>
+            <summary><h3>Cross-meeting insights</h3></summary>
+            <div id="signal-row" class="insight-row"></div>
+          </details>
         </section>
 
         <div class="toolbar">
@@ -348,6 +365,19 @@
         </div>
       </section>
 
+      <section id="match-eval-card" class="group" hidden>
+        <h2>Cross-meeting matching quality</h2>
+        <div class="panel">
+          <p>Runs the comparison on 18 sample cases, including look-alikes that should not match, and checks the answers.</p>
+          <p class="hint">Approvals and rejections below are people's decisions, not a measure of accuracy.</p>
+          <dl id="match-eval-scores" class="tiles"></dl>
+          <p id="match-eval-status" class="status" role="status"></p>
+          <p id="match-eval-error" class="error" role="alert"></p>
+          <button id="run-match-eval" type="button" class="secondary confirm">Run matching eval</button>
+          <div id="match-eval-cases" hidden></div>
+        </div>
+      </section>
+
       <section class="group">
         <h2>Human Review Insights</h2>
         <dl id="insights" class="tiles"></dl>
@@ -357,6 +387,11 @@
       <section class="group">
         <h2>Cost and performance</h2>
         <dl id="run-totals" class="tiles"></dl>
+      </section>
+
+      <section id="comparison-group" class="group" hidden>
+        <h2>Cross-meeting comparison</h2>
+        <dl id="comparison-totals" class="tiles"></dl>
       </section>
 
       <section class="group">
@@ -370,6 +405,7 @@
   <script src="samples.js"></script>
   <script src="validation.js"></script>
   <script src="ledger-logic.js"></script>
+  <script src="commitment-intelligence.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
