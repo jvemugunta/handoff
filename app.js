@@ -42,6 +42,14 @@ function el(tag, props = {}, ...children) {
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : noun.endsWith('ch') ? 'es' : 's'}`;
 
+const formatCost = (usd) => (Number.isFinite(usd) ? `$${usd.toFixed(4)}` : 'Cost unavailable');
+const formatPercent = (value) => `${Math.round(value * 100)}%`;
+
+function factList(className, facts) {
+  return el('dl', { className }, ...facts.map(([name, value]) =>
+    el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: value }))));
+}
+
 /* Feedback */
 
 let toastTimer;
@@ -81,6 +89,7 @@ function showScreen(name) {
   $(`screen-${name}`).querySelector('h1').focus({ preventScroll: true });
 }
 
+$('home').addEventListener('click', () => showScreen('capture'));
 for (const tab of document.querySelectorAll('.tab[data-screen]')) {
   tab.addEventListener('click', () => showScreen(tab.dataset.screen));
 }
@@ -359,6 +368,9 @@ $('capture-form').addEventListener('reset', () => {
   setTimeout(updateWordCount); // the fields are cleared after this event
 });
 
+// Errors carry a safe `code` for the run history, never the request or the raw response
+const codedError = (message, code) => Object.assign(new Error(message), { code });
+
 async function postJson(url, body, timeoutMs) {
   let response;
   try {
@@ -368,29 +380,59 @@ async function postJson(url, body, timeoutMs) {
       body: JSON.stringify(body),
       ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
-  } catch {
-    throw new Error('Could not reach the server. Check your connection and try again.');
+  } catch (error) {
+    throw codedError('Could not reach the server. Check your connection and try again.', error.name === 'TimeoutError' ? 'timeout' : 'network');
   }
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) {
-    throw new Error(data?.error || 'Something went wrong. Please try again.');
+    throw codedError(data?.error || 'Something went wrong. Please try again.', data?.code || 'unknown');
   }
   return data;
 }
 
-function toRun(meeting, type, result) {
+// The meeting being processed. Pressing Extract again after a failure, with the same notes,
+// counts as another attempt at the same meeting.
+let workflow = null;
+
+function startWorkflow(fingerprint) {
+  workflow = workflow?.fingerprint === fingerprint
+    ? { ...workflow, attempt: workflow.attempt + 1 }
+    : { id: newId(), fingerprint, attempt: 1 };
+}
+
+// One record per AI request, successful or not. Counts, codes and timings only: never notes or quotes.
+function toRun(type, meeting, { result, error, roundTripMs, ...details }) {
   return {
+    v: 2,
     id: newId(),
-    meeting_id: meeting.id,
+    correlation_id: workflow.id,
+    attempt: workflow.attempt,
+    meeting_id: meeting?.id || null,
     type,
-    model: result.model,
-    input_tokens: result.usage.input_tokens,
-    output_tokens: result.usage.output_tokens,
-    cost_usd: result.cost_usd,
-    latency_ms: result.latency_ms,
+    status: error ? 'error' : 'success',
+    error_code: error ? error.code || 'unknown' : null,
+    model: result?.model || null,
+    prompt_version: result?.prompt_version || null,
+    input_tokens: result?.usage.input_tokens ?? null,
+    output_tokens: result?.usage.output_tokens ?? null,
+    cost_usd: result?.cost_usd ?? null,
+    latency_ms: result?.latency_ms ?? null,
+    round_trip_ms: Math.round(roundTripMs),
+    stages: result?.stages || [],
     created_at: new Date().toISOString(),
+    ...details,
   };
 }
+
+// Losing a usage record must never get in the way of the meeting itself
+function saveRuns(change) {
+  try {
+    store.write('runs', change(store.read('runs')).slice(-MAX_RUNS_KEPT));
+  } catch {
+    // Reviews and the ledger report storage problems themselves
+  }
+}
+const recordRun = (run) => saveRuns((runs) => [...runs, run]);
 
 const COMPARE_TIMEOUT_MS = 60000;
 
@@ -405,6 +447,7 @@ async function compareWithLedger(notes, meeting) {
   const meetingDates = new Map(store.read('meetings').map(({ id, date }) => [id, date]));
   let matches;
   let run;
+  const startedAt = performance.now();
   try {
     const result = await postJson('/api/reconcile', {
       notes,
@@ -415,21 +458,14 @@ async function compareWithLedger(notes, meeting) {
       })),
     }, COMPARE_TIMEOUT_MS);
     matches = result.matches;
-    run = toRun(meeting, 'reconciliation', result);
-  } catch {
+    run = toRun('reconciliation', meeting, { result, roundTripMs: performance.now() - startedAt });
+  } catch (error) {
     matches = fallbackMatches(review.items, candidates);
     review.compare_failed = true;
-    // No usage came back, so none is recorded
-    run = toRun(meeting, 'reconciliation', { model: null, usage: { input_tokens: null, output_tokens: null }, cost_usd: null, latency_ms: null });
-    run.fallback = true;
+    run = toRun('reconciliation', meeting, { error, roundTripMs: performance.now() - startedAt, fallback: true });
   }
   addInsights(matches, candidates.map(({ record }) => record));
-  Object.assign(run, { candidates: candidates.length, matches: matches.length });
-  try {
-    store.append('runs', [run]);
-  } catch {
-    // saveReview has already reported that storage isn't working
-  }
+  recordRun({ ...run, candidates: candidates.length, matches: matches.length });
   renderReview();
 }
 
@@ -447,21 +483,38 @@ $('capture-form').addEventListener('submit', async (event) => {
   if (unsaved && !confirm(`${plural(unsaved, 'item')} from ${review.meeting.title} ${unsaved === 1 ? 'is' : 'are'} not finished yet. Replace with this meeting?`)) return;
 
   const demo_id = activeSample?.demo_id || null;
+  const fingerprint = notesFingerprint(notes, date);
+  startWorkflow(fingerprint);
   setLoading(true);
+  const startedAt = performance.now();
   try {
-    const result = await postJson('/api/extract', { notes, meeting_date: date });
+    let result;
+    try {
+      result = await postJson('/api/extract', { notes, meeting_date: date });
+    } catch (error) {
+      recordRun(toRun('extraction', null, { error, roundTripMs: performance.now() - startedAt }));
+      throw error;
+    }
+    const roundTripMs = performance.now() - startedAt;
     const createdAt = new Date().toISOString();
-    const fingerprint = notesFingerprint(notes, date);
     const meeting = { id: newId(), title, date, created_at: createdAt, fingerprint, ...(demo_id && { demo_id }) };
     const isRepeat = store.read('meetings').some((past) => past?.fingerprint === fingerprint && (past.demo_id || null) === demo_id);
     startReview(meeting, result.commitments);
+    const prepareMs = performance.now() - startedAt - roundTripMs;
     try {
       store.append('meetings', [meeting]);
-      store.append('runs', [toRun(meeting, 'extraction', result)]);
     } catch {
       $('review-error').textContent = 'This browser is blocking storage, so nothing can be saved.';
     }
+    const run = toRun('extraction', meeting, {
+      result, roundTripMs, commitments: review.items.length, needs_review: attentionItems().length, masked: result.masked || null,
+    });
+    run.stages = [...run.stages, { name: 'review_preparation', ms: Math.round(prepareMs * 10) / 10 }];
+    recordRun(run);
     await compareWithLedger(notes, meeting);
+    const total_ms = Math.round(performance.now() - startedAt); // what the person waited for
+    saveRuns((runs) => runs.map((saved) => (saved?.id === run.id ? { ...saved, total_ms } : saved)));
+    workflow = null;
     showReviewNotice(isRepeat);
     // With nothing found, keep the notes so they can be edited and tried again
     if (review.items.length || review.insights.length) {
@@ -545,6 +598,14 @@ function isHumanEdited(item) {
     || item.priority !== item.original.priority;
 }
 
+// Which fields a person filled in ("added") and which they changed ("corrected")
+function fieldEdits({ original, text, owner, due_date, priority }) {
+  const before = { text: original.text, owner: cleanOwner(original.owner), due_date: isValidDate(original.due_date) ? original.due_date : null, priority: original.priority };
+  const after = { text, owner, due_date, priority };
+  return Object.fromEntries(Object.keys(before).filter((key) => before[key] !== after[key])
+    .map((key) => [key, before[key] ? 'corrected' : 'added']));
+}
+
 // The draft lets a review survive a refresh. The review records feed Human Review
 // Insights: one per commitment, updated in place, so nothing is counted twice.
 function saveReview() {
@@ -563,6 +624,9 @@ function saveReview() {
         meeting_id: review.meeting.id,
         needed_review: item.issues_found.some((issue) => issue !== 'overdue'),
         edited: isHumanEdited(item),
+        edits: fieldEdits(item),
+        issues: item.issues_found,
+        confidence: item.original.confidence,
         state: item.state,
       });
     }
@@ -1760,254 +1824,8 @@ document.addEventListener('visibilitychange', () => {
   refreshDates();
 });
 
-/* Stats */
+/* Start */
 
-const formatCost = (usd) => `$${usd.toFixed(4)}`;
-const formatPercent = (value) => `${Math.round(value * 100)}%`;
-
-function factList(className, facts) {
-  return el('dl', { className }, ...facts.map(([name, value]) =>
-    el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: value }))));
-}
-
-const formatSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
-
-function renderRuns() {
-  const titles = new Map(store.read('meetings').map((meeting) => [meeting.id, meeting.title]));
-  const all = store.read('runs').reverse();
-  const runs = all.filter((run) => run.type !== 'reconciliation'); // older runs have no type
-  const comparisons = all.filter((run) => run.type === 'reconciliation');
-  const byMeeting = new Map(comparisons.map((run) => [run.meeting_id, run]));
-  const total = (list, key) => list.reduce((sum, run) => sum + (run[key] || 0), 0);
-  $('run-totals').replaceChildren(...factList('', [
-    ['Total extractions', runs.length],
-    ['Average latency', runs.length ? formatSeconds(total(runs, 'latency_ms') / runs.length) : '—'],
-    ['Average extraction cost', runs.length ? formatCost(total(runs, 'cost_usd') / runs.length) : '—'],
-    ['Average cost per meeting', runs.length ? formatCost(total(all, 'cost_usd') / runs.length) : '—'],
-    ['Total estimated cost', runs.length ? formatCost(total(all, 'cost_usd')) : '—'],
-  ]).children);
-  renderComparisons(comparisons, total);
-  $('runs-empty').hidden = runs.length > 0;
-  $('runs').hidden = !runs.length;
-  $('runs').replaceChildren(...runs.map((run) => {
-    const comparison = byMeeting.get(run.meeting_id);
-    return el('li', { className: 'run' },
-      el('p', { className: 'run-title', textContent: titles.get(run.meeting_id) || 'Unknown meeting' }),
-      el('p', { className: 'row-meta' },
-        el('span', { textContent: new Date(run.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }),
-        el('span', { textContent: run.model })),
-      ...(comparison ? [el('p', { className: 'run-step', textContent: 'Commitment extraction' })] : []),
-      runFacts(run),
-      ...(comparison ? [
-        el('p', { className: 'run-step', textContent: 'Cross-meeting comparison' }),
-        comparison.fallback
-          ? el('p', { className: 'status', textContent: 'The AI comparison failed, so matches used wording only. No usage was reported.' })
-          : runFacts(comparison),
-        el('p', { className: 'status', textContent: `Meeting total: ${formatCost(run.cost_usd + (comparison.cost_usd || 0))}` }),
-      ] : []));
-  }));
-}
-
-function runFacts(run) {
-  return factList('facts', [
-    ['Input tokens', run.input_tokens.toLocaleString()],
-    ['Output tokens', run.output_tokens.toLocaleString()],
-    ['Estimated cost', formatCost(run.cost_usd)],
-    ['Latency', `${run.latency_ms.toLocaleString()} ms`],
-  ]);
-}
-
-function renderComparisons(comparisons, total) {
-  const matches = store.read('matches');
-  const inMatchState = (...states) => matches.filter((match) => states.includes(match.state)).length;
-  const completed = comparisons.filter((run) => !run.fallback);
-  $('comparison-group').hidden = !comparisons.length;
-  $('comparison-totals').replaceChildren(...factList('', [
-    ['AI comparisons', completed.length],
-    ['Candidates evaluated', total(comparisons, 'candidates')],
-    ['Matches suggested', total(comparisons, 'matches')],
-    ['Approved', inMatchState('approved')],
-    ['Rejected', inMatchState('rejected', 'separate')],
-    ['Wording-only fallbacks', comparisons.length - completed.length],
-    ['Average latency', completed.length ? formatSeconds(total(completed, 'latency_ms') / completed.length) : '—'],
-    ['Total estimated cost', completed.length ? formatCost(total(completed, 'cost_usd')) : '—'],
-  ]).children);
-}
-
-function renderInsights() {
-  const records = store.read('reviews');
-  const count = (test) => records.filter(test).length;
-  const confirmed = count((record) => record.state === 'confirmed');
-  const corrected = count((record) => record.state === 'confirmed' && record.edited);
-  $('insights').replaceChildren(...factList('', [
-    ['Commitments extracted', records.length],
-    ['Required human review', count((record) => record.needed_review)],
-    ['Corrected by users', corrected],
-    ['Dismissed', count((record) => record.state === 'dismissed')],
-    ['Human correction rate', confirmed ? formatPercent(corrected / confirmed) : '—'],
-  ]).children);
-}
-
-function openStats() {
-  renderRuns();
-  renderInsights();
-  showEvalIfEnabled();
-}
-
-// The server decides whether the eval is on. Hiding the card is only a courtesy.
-async function showEvalIfEnabled() {
-  try {
-    const response = await fetch('/api/eval');
-    const { enabled } = await response.json();
-    $('eval-card').hidden = !enabled;
-    $('match-eval-card').hidden = !enabled;
-  } catch {
-    $('eval-card').hidden = true;
-    $('match-eval-card').hidden = true;
-  }
-}
-
-function evalCaseSummary({ error, matched, missed, extra }) {
-  if (error) return 'Did not run';
-  const expected = matched.length + missed.length;
-  const parts = [expected ? `${matched.length} of ${expected} found` : 'Nothing to find'];
-  if (extra.length) parts.push(`${extra.length} extra`);
-  const dates = matched.filter((pair) => pair.expected.due_date !== pair.predicted.due_date).length;
-  if (dates) parts.push(`${dates} ${dates === 1 ? 'date differs' : 'dates differ'}`);
-  return parts.join(', ');
-}
-
-function renderComparison(expected, predicted) {
-  const describe = (item) => (item
-    ? `${item.text} (${item.owner || 'Unassigned'}, ${formatDate(item.due_date)})`
-    : 'Nothing');
-  return factList('comparison', [['Expected', describe(expected)], ['AI found', describe(predicted)]]);
-}
-
-function renderEvalCase(evalCase) {
-  const name = evalCase.id.replaceAll('-', ' ');
-  const body = evalCase.error
-    ? [el('p', { className: 'error', textContent: evalCase.error })]
-    : [
-      ...evalCase.matched.map((pair) => renderComparison(pair.expected, pair.predicted)),
-      ...evalCase.missed.map((item) => renderComparison(item, null)),
-      ...evalCase.extra.map((item) => renderComparison(null, item)),
-    ];
-  if (!body.length) body.push(el('p', { className: 'status', textContent: 'No commitments expected, and the AI found none.' }));
-  return el('details', { className: 'eval-case' },
-    el('summary', {},
-      el('span', { className: 'eval-name', textContent: name[0].toUpperCase() + name.slice(1) }),
-      el('span', { className: 'eval-result', textContent: evalCaseSummary(evalCase) })),
-    el('p', { className: 'eval-notes', textContent: evalCase.notes }),
-    ...body);
-}
-
-function showScores(result) {
-  const score = (key) => (result ? formatPercent(result[key]) : '—');
-  $('eval-scores').replaceChildren(...factList('', [
-    ['Precision', score('precision')],
-    ['Recall', score('recall')],
-    ['F1', score('f1')],
-  ]).children);
-}
-
-$('run-eval').addEventListener('click', async () => {
-  const button = $('run-eval');
-  button.disabled = true;
-  button.classList.add('loading');
-  button.textContent = 'Running eval…';
-  $('eval-error').textContent = '';
-  $('eval-status').textContent = 'This can take up to a minute.';
-  showScores(null);
-  $('eval-cases').hidden = true;
-  try {
-    const result = await postJson('/api/eval', {});
-    showScores(result);
-    $('eval-cases').replaceChildren(
-      el('h3', { textContent: 'Meeting by meeting' }),
-      ...result.cases.map(renderEvalCase));
-    $('eval-cases').hidden = false;
-    const failed = result.cases_failed
-      ? ` ${result.cases_failed} of ${result.cases_total} meetings failed to run and are not counted.` : '';
-    $('eval-status').textContent = `${result.matched} matched, ${result.missed} missed, ${result.extra} extra. `
-      + `This eval cost ${formatCost(result.cost_usd)}.${failed}`;
-  } catch (error) {
-    $('eval-status').textContent = '';
-    $('eval-error').textContent = error.message;
-  } finally {
-    button.disabled = false;
-    button.classList.remove('loading');
-    button.textContent = 'Run eval';
-  }
-});
-
-/* Matching eval */
-
-const RELATIONSHIP_NAMES = {
-  POSSIBLE_DUPLICATE: 'Same commitment', DEADLINE_CHANGED: 'Deadline change', OWNER_CHANGED: 'Ownership change',
-  PRIORITY_CHANGED: 'Priority change', COMPLETION_REPORTED: 'Completed', BLOCKER_REPORTED: 'Blocked',
-  MULTIPLE_CHANGES: 'Several changes', UNCERTAIN: 'Unclear, ask a person',
-};
-
-function showMatchScores(result) {
-  const score = (key) => (Number.isFinite(result?.[key]) ? formatPercent(result[key]) : '—');
-  $('match-eval-scores').replaceChildren(...factList('', [
-    ['Precision', score('precision')],
-    ['Recall', score('recall')],
-    ['F1', score('f1')],
-    ['Right commitment', score('selection_accuracy')],
-    ['Right relationship', score('relationship_accuracy')],
-    ['Right field changes', score('field_accuracy')],
-  ]).children);
-}
-
-function renderMatchCase({ id, notes, names, error, matched = [], missed = [], extra = [] }) {
-  const name = id.replaceAll('-', ' ');
-  const describe = (match) => {
-    if (!match) return 'No match';
-    const values = Object.entries(match.changes).map(([key, value]) =>
-      (key === 'completed' ? `finished ${value.on ? shortDate(value.on) : '(no date)'}` : key === 'due_date' ? shortDate(value) : value));
-    return `${RELATIONSHIP_NAMES[match.relationship]}: ${match.candidate_ids.map((key) => names[key]).join(' or ')}${values.length ? ` (${values.join(', ')})` : ''}`;
-  };
-  const pairs = [...matched, ...missed.map((expected) => ({ expected })), ...extra.map((predicted) => ({ predicted }))];
-  const wrong = missed.length + extra.length + matched.filter(({ expected, predicted }) => expected.relationship !== predicted.relationship).length;
-  return el('details', { className: 'eval-case' },
-    el('summary', {},
-      el('span', { className: 'eval-name', textContent: capitalize(name) }),
-      el('span', { className: 'eval-result', textContent: error ? 'Did not run' : wrong ? 'Differs from expected' : 'As expected' })),
-    el('p', { className: 'eval-notes', textContent: notes }),
-    ...(error ? [el('p', { className: 'error', textContent: error })] : []),
-    ...pairs.map(({ expected, predicted }) => factList('comparison', [['Expected', describe(expected)], ['AI found', describe(predicted)]])),
-    ...(!error && !pairs.length ? [el('p', { className: 'status', textContent: 'No match expected, and the AI found none.' })] : []));
-}
-
-$('run-match-eval').addEventListener('click', async () => {
-  const button = $('run-match-eval');
-  button.disabled = true;
-  button.textContent = 'Running matching eval…';
-  $('match-eval-error').textContent = '';
-  $('match-eval-status').textContent = 'This can take up to a minute.';
-  $('match-eval-cases').hidden = true;
-  showMatchScores(null);
-  try {
-    const result = await postJson('/api/reconcile-eval', {});
-    showMatchScores(result);
-    $('match-eval-cases').replaceChildren(el('h3', { textContent: 'Case by case' }), ...result.cases.map(renderMatchCase));
-    $('match-eval-cases').hidden = false;
-    $('match-eval-status').textContent = `${result.matched} matched, ${result.missed} missed, ${plural(result.extra, 'false match')}. `
-      + `This eval cost ${formatCost(result.cost_usd)}, with an average of ${formatSeconds(result.average_latency_ms)} per case.`
-      + (result.cases_failed ? ` ${result.cases_failed} of ${result.cases_total} cases failed to run and are not counted.` : '');
-  } catch (error) {
-    $('match-eval-status').textContent = '';
-    $('match-eval-error').textContent = error.message;
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Run matching eval';
-  }
-});
-
-showScores(null);
-showMatchScores(null);
 restoreDraft();
 renderReview();
 updateWordCount();

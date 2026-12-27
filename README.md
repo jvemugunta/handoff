@@ -11,7 +11,7 @@ When later notes mention work that is already in the ledger, Handoff recognizes 
 1. **Capture**: try a sample meeting or the three-meeting demo, paste notes, or upload a `.txt` or `.md` file, then extract.
 2. **Review**: confirm, edit or dismiss each commitment. Anything missing an owner or due date, or under 70% confidence, comes first and must be resolved before it can be confirmed. Each card shows the sentence it came from. If the notes repeat or update something in the ledger, **Cross-meeting insights** appears first, with old and new values side by side.
 3. **Commitment Ledger**: a dashboard of every commitment across meetings. Four cards count open, overdue, needs attention and completed, and filter the list when selected. Below them are the completion rate, what is due soon and the oldest open item. Search, filter and sort the list, open an item to see its source sentence, its history across meetings and what a person corrected, or copy a follow-up summary for email or chat.
-4. **AI Performance**: tokens, cost and latency for each extraction, plus two accuracy evals you can run yourself: one for extraction and one for cross-meeting matching.
+4. **AI Performance**: how good, how fast and how costly the AI is, and how often people correct it. **Overview** shows the published benchmark and your own usage, **Evaluations** shows scores case by case, and **Run History** lists every AI request with its measured steps.
 
 ## See commitments evolve: the Cross-Meeting Demo
 
@@ -65,8 +65,13 @@ This is a second call, not part of the extraction prompt, so extraction and its 
 | File | What it does |
 |---|---|
 | `api/extract.js` | The AI step: `redact`, `SYSTEM_PROMPT`, `OUTPUT_SCHEMA`, `callModel`, `validateCommitments` |
-| `api/eval.js` | Runs the extractor on the sample meetings and scores the results |
-| `eval/cases.json` | 15 sample meetings with the commitments we expect from each |
+| `api/eval.js` | Runs the extractor on a test set and scores the results |
+| `eval/cases.json`, `eval/challenge-cases.json` | The 15 baseline and 25 challenge meetings, with the commitments we expect |
+| `eval/benchmark-results.json` | The published benchmark: real results, written only by the script below |
+| `scripts/publish-benchmark.js` | Runs the evals and saves the published benchmark |
+| `lib/` | Server code shared by the functions: scoring, prices and running evals. It is outside `api/` because every file there becomes a public address |
+| `metrics.js` | All the arithmetic behind AI Performance, with no page code |
+| `performance.js` | The AI Performance screen |
 | `commitment-intelligence.js` | Shortlisting, applying approved changes, history and the cross-meeting metrics |
 | `api/reconcile.js` | The cross-meeting AI call and the checks on its answer |
 | `api/reconcile-eval.js`, `eval/reconciliation-cases.json` | The matching eval and its 18 cases |
@@ -74,7 +79,7 @@ This is a second call, not part of the extraction prompt, so extraction and its 
 | `validation.js` | The rules a commitment must meet, used by the badges, buttons, edit form and ledger save |
 | `samples.js` | The three sample meetings and the notes for the demo |
 | `ledger-logic.js` | Ledger status, age, metrics, filters, sorting and the follow-up summary text |
-| `app.js` | All other browser code, in order: storage, feedback, navigation, capture, samples, demo, review, cross-meeting suggestions, ledger, stats |
+| `app.js` | All other browser code, in order: storage, feedback, navigation, capture, samples, demo, review, cross-meeting suggestions, ledger |
 | `index.html`, `styles.css` | The four screens and their styling, designed for phones first |
 
 ### Design decisions
@@ -93,9 +98,10 @@ Kept in localStorage and linked by ID:
 
 - `handoff.meetings`: id, title, date, created_at, and a short fingerprint that recognizes the same notes without storing them
 - `handoff.commitments`: id, meeting_id, text, owner, due_date, priority, confidence, status, created_at, done_at. Newer items also have the AI's original values (original_text, original_owner, original_due_date, original_priority, original_confidence), human_verified, human_edited, confirmed_at, validation_issues, history (one event per change, with old and new values, meeting and quote), blocker and reported_done_on. Extension and ownership counts are worked out from history. Items saved before history existed say so.
-- `handoff.runs`: id, meeting_id, model, input_tokens, output_tokens, cost_usd, latency_ms, created_at, and type (extraction or reconciliation)
+- `handoff.runs`: one record per AI request, including failed ones: id, meeting_id, model, input_tokens, output_tokens, cost_usd, latency_ms, created_at, type, status, error code, attempt, prompt version, step timings, counts, and a correlation ID shared by the requests for one meeting. Never notes, quotes or masked values. The latest 500 are kept
+- `handoff.evals`: the scores of evals run in this browser, without the cases. The latest 100 are kept
 - `handoff.draft`: the review in progress, including source sentences but not the full notes. Unresolved items in it also appear in the ledger as Needs Attention
-- `handoff.reviews`: one record per extracted commitment, without its text, used for Human Review Insights
+- `handoff.reviews`: one record per extracted commitment, without its text: confidence, why it needed review, which fields changed and the decision
 - `handoff.matches`: one record per cross-meeting suggestion and what the person decided
 - `handoff.demo`: which demo meeting is next
 
@@ -133,7 +139,7 @@ Both features that cost money are off unless the server has their setting at exa
 | Setting | Controls | When it is off |
 |---|---|---|
 | `EXTRACT_ENABLED` | Extract commitments, about 1.4 cents for a full standup, and the cross-meeting comparison, about 1.3 cents when there is something to compare | Capture shows a notice, and `/api/extract` and `/api/reconcile` refuse. The ledger still works. |
-| `EVAL_ENABLED` | Both evals, about 8 and 14 cents a run | AI Performance hides them, and `/api/eval` and `/api/reconcile-eval` refuse |
+| `EVAL_ENABLED` | All evals, about 8, 12 and 14 cents a run | AI Performance hides the run buttons but still shows the published benchmark, and `/api/eval` and `/api/reconcile-eval` refuse |
 
 To switch them on for the live site:
 
@@ -144,6 +150,8 @@ npx vercel --prod
 ```
 
 To change one later, run its command again with the new value (`false` for off) and `--force`, then deploy again.
+
+For a public site, publish a benchmark and leave `EVAL_ENABLED` at `false`. Visitors still see real results, and nobody can spend your credit on evals.
 
 There is no login, so anyone with the link can use whatever is switched on, on your API credit. Set a spend limit in the Anthropic console before sharing it.
 
@@ -163,35 +171,56 @@ Measured on 26 December 2026 at $2 per million input tokens and $10 per million 
 
 ## Eval results
 
-Three full runs on the 15 sample meetings, which contain 27 expected commitments:
+One run of each set on 26 December 2026, the same results the app shows as its published benchmark:
 
-| Measure | Result |
-|---|---|
-| Precision | 100% |
-| Recall | 100% |
-| F1 | 100% |
-| Due dates correct (checked separately) | 25 to 26 of 27 |
-| Cost of one full eval | about $0.084 |
+| Set | Cases | Precision | Recall | F1 | Cost |
+|---|---|---|---|---|---|
+| Baseline: short, clean meetings | 15 (27 expected commitments) | 100% | 100% | 100% | $0.083 |
+| Challenge: changed minds, missing names, noise, trick instructions | 25 (40 expected) | 100% | 100% | 100% | $0.116 |
+| Cross-meeting matching | 18 (12 expected matches) | 100% | 91.7% | 95.7% | $0.140 |
 
-**How matching works.** A predicted commitment matches an expected one when the owner is the same and the texts share enough content words (a Dice score of at least 0.5). Each prediction can match only once, so duplicates count as errors.
+Details checked separately, over the commitments found:
 
-**How to read this.** The sample is small, and the meetings are short, clean and written for this project alongside the prompt. The result shows that the core behaviour works. It does not predict accuracy on long, messy transcripts. The score also ignores due dates, priority and confidence, which is why dates are reported separately.
+| Field | Baseline | Challenge |
+|---|---|---|
+| Owner | 25 of 25 | 38 of 38 |
+| Due date | 23 of 24 | 37 of 37 |
+| Priority | Not measured | 3 of 3 |
+| Missing owner left empty | 2 of 2 | 2 of 2 |
+| Missing date left empty | 3 of 3 | 3 of 3 |
+| Source quote is word for word in the notes | 27 of 27 | 40 of 40 |
 
-### Cross-meeting matching
+**What went wrong.** For "before the board visit on 10 December" the model answered 9 December and we expected the 10th. In matching, it left out "Either Lena or Victor will pick up the launch checklist", an undecided handover that we wanted flagged for a person.
 
-One run on 18 cases with 12 expected matches, 26 December 2026. The cases cover repeats, changes, completions and blockers, plus look-alikes that must not match: different projects, quarters and weekly reports.
+**How to read this.** These are not accuracy figures for the whole app. The sets are small, made up, and written for this project, and a perfect score mostly means that they are still too easy. Real transcripts are longer and messier. Answers also vary a little between runs. Five challenge cases are a holdout, never used to adjust the prompt, and the prompt was not changed after seeing any challenge result.
 
-| Measure | Result |
-|---|---|
-| Precision | 100% (no false matches) |
-| Recall | 92% (11 of 12) |
-| F1 | 96% |
-| Right commitment, relationship and field changes, among matches found | 100% |
-| Cost and average latency | $0.14 for the run, 1.8 s per case |
+### How scoring works
 
-The miss was "Either Lena or Victor will pick up the launch checklist". The model left out an undecided handover that we wanted flagged for a person. A match counts when it points to the expected commitment. For blockers only the presence is scored, not the wording.
+- **A correct commitment** has the right owner and similar wording: a Dice score of at least 0.5 on the meaningful words. Each prediction can count only once, so duplicates are errors.
+- **Precision** = correct ÷ (correct + unexpected). **Recall** = correct ÷ (correct + missed). **F1** = 2 × precision × recall ÷ (precision + recall). Totals are added up over all cases first.
+- **Field accuracy** pairs commitments by wording alone, so a wrong owner counts as wrong instead of dropping out.
+- **A cross-meeting match** is correct when it points to the expected commitment. For blockers only the presence is scored, not the wording.
+- **Runs are compared only** when the cases and scoring rules are identical. Changes of model or prompt are pointed out. A run where some cases failed is labelled partial and never replaces a complete one.
+- **Targets** (90% for precision, recall and F1, 85% for due dates) are goals set for this project, not an industry standard.
 
-The three-meeting demo was also run live three times, and reached the expected result each time. As above, these cases are short, clean and written for this project, so real notes will be harder. Match confidence is the model's own estimate, not a measured probability.
+### Publish a new benchmark
+
+This makes paid requests, about 34 cents for all three sets. It ignores incomplete runs, so the file holds only real, complete results.
+
+```
+node --env-file=.env scripts/publish-benchmark.js
+```
+
+Add `baseline`, `challenge` or `matching` to run just one. Then commit `eval/benchmark-results.json` and deploy.
+
+### Operational numbers
+
+- **They cover one browser,** because there is no database. They are not system-wide usage or uptime.
+- **Cost per meeting** includes the cross-meeting comparison and retries. Evals are counted separately. Failed requests report no usage, so their cost is shown as unknown, never as zero.
+- **Human correction rate** is edited items divided by confirmed items. Filling in a detail that the notes left out counts too, so it is not an error rate.
+- **Percentiles** use the nearest-rank method. P95 appears from 20 runs and P99 from 100.
+- **Failures, masking counts and full timings** are recorded from this version on. Older runs are kept and labelled.
+- **The exported report** is a JSON file made in the browser. It holds totals only and is not sent anywhere.
 
 ## Known limitations
 
@@ -203,13 +232,15 @@ The three-meeting demo was also run live three times, and reached the expected r
 - History starts with commitments added from this version on.
 - Personal data removal uses patterns. It covers emails, phone numbers and card numbers, not names or addresses, and unusual formats can slip through.
 - Notes are limited to 100,000 characters.
-- There is no login or rate limit on the API functions.
+- There is no login or rate limit on the API functions. A server refuses a second eval while one is running, but that covers only one server instance and is not real protection.
+- Priority accuracy rests on three labelled cases, because most notes don't state a priority.
 
 ## What I would change at scale
 
 - **Accounts and a database:** Postgres with logins and shared team workspaces. The saved lists would become tables.
 - **Abuse protection:** rate limits per user, and an admin login instead of server settings for the switches.
-- **A tougher eval:** real transcripts used with permission, scoring for due dates, and a run on every prompt change.
+- **A tougher eval:** real transcripts used with permission, more cases labelled by someone other than the author, and a run on every prompt change.
+- **Shared monitoring:** usage records on the server, so that numbers cover all users.
 - **Model choice by data:** compare Haiku and Sonnet on that eval, and use the cheaper one wherever quality holds.
 - **Long transcripts:** split them into sections and merge duplicates.
 - **Better shortlisting:** word matching suits a small ledger. With thousands of commitments I would add search by meaning.

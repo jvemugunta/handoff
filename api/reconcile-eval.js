@@ -1,7 +1,9 @@
-const { reconcile } = require('./reconcile.js');
+const { reconcile, PROMPT_VERSION } = require('./reconcile.js');
+const { prf } = require('../lib/scoring.js');
+const { mapCases, describeRun, handleEval } = require('../lib/eval-run.js');
 const cases = require('../eval/reconciliation-cases.json');
 
-const CONCURRENCY = 5;
+const SCORING_VERSION = '1';
 
 const overlaps = (a, b) => a.candidate_ids.some((id) => b.candidate_ids.includes(id));
 const sameIds = (a, b) => [...a.candidate_ids].sort().join() === [...b.candidate_ids].sort().join();
@@ -27,39 +29,33 @@ function score(expected, predicted) {
   return { matched, missed, extra: unused };
 }
 
-async function runCase(testCase) {
-  const { id, notes, meeting_date: meetingDate, commitments, candidates, expected } = testCase;
-  const names = Object.fromEntries(candidates.map((candidate) => [candidate.id, candidate.text]));
-  try {
-    const result = await reconcile({ notes, meetingDate, commitments, candidates });
-    return { id, notes, names, ...score(expected, result.matches), result };
-  } catch (error) {
-    return { id, notes, names, error };
-  }
+function caseStatus({ matched, missed, extra }) {
+  const isExact = ({ expected, predicted }) => expected.relationship === predicted.relationship && sameIds(expected, predicted)
+    && [...new Set([...Object.keys(expected.changes), ...Object.keys(predicted.changes)])]
+      .every((key) => fieldIsRight(key, expected.changes, predicted.changes));
+  if (!missed.length && !extra.length && matched.every(isExact)) return 'passed';
+  return matched.length ? 'partial' : 'failed';
 }
 
-async function runAll() {
-  const results = new Array(cases.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
-    while (next < cases.length) {
-      const index = next++;
-      results[index] = await runCase(cases[index]);
-    }
-  }));
-  return results;
+async function runCase({ id, notes, meeting_date: meetingDate, commitments, candidates, expected }) {
+  const names = Object.fromEntries(candidates.map((candidate) => [candidate.id, candidate.text]));
+  try {
+    const call = await reconcile({ notes, meetingDate, commitments, candidates });
+    const scores = score(expected, call.matches);
+    return { result: { id, notes, names, status: caseStatus(scores), ...scores }, call };
+  } catch (error) {
+    return { result: { id, notes, names, status: 'error', error: error.status ? error.message : 'Something went wrong.' }, error };
+  }
 }
 
 const ratio = (part, whole) => (whole ? part / whole : null);
 
 function summarise(results) {
-  const scored = results.filter((result) => !result.error);
-  const sum = (pick) => scored.reduce((total, result) => total + pick(result), 0);
+  const scored = results.filter((result) => result.status !== 'error');
+  const count = (key) => scored.reduce((total, result) => total + result[key].length, 0);
   const pairs = scored.flatMap((result) => result.matched);
-  const missed = sum((r) => r.missed.length);
-  const extra = sum((r) => r.extra.length);
-  const precision = ratio(pairs.length, pairs.length + extra);
-  const recall = ratio(pairs.length, pairs.length + missed);
+  const missed = count('missed');
+  const extra = count('extra');
 
   let fields = 0;
   let fieldsRight = 0;
@@ -70,27 +66,32 @@ function summarise(results) {
     }
   }
   return {
-    precision,
-    recall,
-    f1: precision && recall ? (2 * precision * recall) / (precision + recall) : 0,
+    ...prf(pairs.length, missed, extra),
     selection_accuracy: ratio(pairs.filter((pair) => sameIds(pair.expected, pair.predicted)).length, pairs.length),
     relationship_accuracy: ratio(pairs.filter((pair) => pair.expected.relationship === pair.predicted.relationship).length, pairs.length),
     field_accuracy: ratio(fieldsRight, fields),
+    fields_right: fieldsRight,
+    fields_total: fields,
     matched: pairs.length,
     missed,
     extra,
-    cases_total: results.length,
-    cases_failed: results.length - scored.length,
-    model: scored[0].result.model,
-    usage: {
-      input_tokens: sum((r) => r.result.usage.input_tokens),
-      output_tokens: sum((r) => r.result.usage.output_tokens),
+  };
+}
+
+async function runMatchingEval() {
+  const startedAt = Date.now();
+  const runs = await mapCases(cases, runCase);
+  const calls = runs.filter((run) => run.call).map((run) => run.call);
+  if (!calls.length) return { error: runs[0].error };
+  const results = runs.map((run) => run.result);
+  return {
+    summary: {
+      ...describeRun({
+        dataset: 'matching', name: 'Cross-meeting', cases, startedAt, promptVersion: PROMPT_VERSION, scoringVersion: SCORING_VERSION, calls, failed: runs.length - calls.length,
+      }),
+      ...summarise(results),
+      cases: results,
     },
-    cost_usd: sum((r) => r.result.cost_usd),
-    average_latency_ms: Math.round(sum((r) => r.result.latency_ms) / scored.length),
-    cases: results.map(({ id, notes, names, error, matched, missed: notFound, extra: added }) => (error
-      ? { id, notes, names, error: error.message }
-      : { id, notes, names, matched, missed: notFound, extra: added })),
   };
 }
 
@@ -100,15 +101,6 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST.' });
   }
-  if (process.env.EVAL_ENABLED !== 'true') return res.status(403).json({ error: 'The eval is switched off on this site.' });
-
-  const results = await runAll();
-  if (results.every((result) => result.error)) {
-    const { error } = results[0];
-    console.error('Every matching eval case failed:', error);
-    return res.status(error.status || 500).json({ error: error.status ? error.message : 'Something went wrong. Please try again.' });
-  }
-  return res.status(200).json(summarise(results));
+  return handleEval(req, res, 'matching', runMatchingEval);
 };
-module.exports.score = score;
-module.exports.summarise = summarise;
+Object.assign(module.exports, { score, summarise, runMatchingEval });

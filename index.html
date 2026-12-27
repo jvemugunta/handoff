@@ -29,13 +29,16 @@
     <symbol id="icon-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01"/></symbol>
     <symbol id="icon-device" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.5 19.5h19"/></symbol>
     <symbol id="icon-nodes" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M7.8 10.9l7.9-4.2M7.8 13.1l7.9 4.2"/></symbol>
+    <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></symbol>
+    <symbol id="icon-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.600 0-2.700.8-2.700 2 0 2.800 5.600 1.300 5.600 4.100 0 1.200-1.200 1.900-2.800 1.900-1.300 0-2.400-.5-3-1.400M12 6.500v11"/></symbol>
+    <symbol id="icon-person" viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.500"/><path d="M3.500 19.500c.5-3.500 3-5.500 6.500-5.500 1.500 0 2.800.4 3.900 1.100M15 18.500l2 2 4-4.500"/></symbol>
     <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
     <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6zM8.8 12l2.3 2.3 4.2-4.4"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
   </svg>
 
   <header class="topbar">
-    <div class="brand">
+    <button type="button" id="home" class="brand" aria-label="Handoff, go to the start page">
       <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
         <rect class="logo-tile" width="36" height="36" rx="9"/>
         <path d="M8.5 18.5l7 6.5 12-13.5"/>
@@ -44,7 +47,7 @@
       </svg>
       <span class="wordmark">Handoff</span>
       <span class="descriptor">AI Commitment Tracker</span>
-    </div>
+    </button>
     <nav class="tabs" aria-label="Screens">
       <button type="button" class="tab" data-screen="capture" aria-current="page">
         <svg class="icon" aria-hidden="true"><use href="#icon-capture"/></svg>
@@ -148,7 +151,7 @@
                       <li><strong>Masked:</strong> our server replaces email addresses, phone numbers and 13 to 19 digit card numbers with placeholders before the AI sees your notes.</li>
                       <li><strong>Sent to the AI:</strong> the masked notes and the meeting date go to Anthropic's Claude model. The meeting title is not sent.</li>
                       <li><strong>Compared:</strong> if up to 10 ledger commitments look related, their description, owner, dates, priority, status and any blocker are masked the same way and sent too, so repeats and changes can be found.</li>
-                      <li><strong>Stored in this browser:</strong> meeting titles and dates, commitments with the sentence each one came from, each commitment's history, and usage figures. The full notes are not stored.</li>
+                      <li><strong>Stored in this browser:</strong> meeting titles and dates, commitments with the sentence each one came from, each commitment's history, and usage figures such as tokens, cost, timings and how many values were masked. The full notes are not stored.</li>
                       <li><strong>Limits:</strong> masking looks for common patterns. It does not cover names or addresses, and unusual formats can be missed, so leave out anything sensitive.</li>
                     </ul>
                   </details>
@@ -349,56 +352,19 @@
     </section>
 
     <section id="screen-stats" class="screen wide" hidden>
-      <h1 tabindex="-1">AI Performance</h1>
-      <p class="lede">Monitor extraction quality, processing time and estimated cost.</p>
-
-      <section id="eval-card" class="group" hidden>
-        <h2>Extraction quality</h2>
-        <div class="panel">
-          <p id="eval-intro">Runs the extractor on 15 sample meetings and compares the results with the expected commitments.</p>
-          <p class="hint">These scores are measured against known answers. AI confidence on a review card is the model's own estimate.</p>
-          <dl id="eval-scores" class="tiles"></dl>
-          <p id="eval-status" class="status" role="status"></p>
-          <p id="eval-error" class="error" role="alert"></p>
-          <button id="run-eval" type="button" class="primary">Run eval</button>
-          <div id="eval-cases" hidden></div>
-        </div>
-      </section>
-
-      <section id="match-eval-card" class="group" hidden>
-        <h2>Cross-meeting matching quality</h2>
-        <div class="panel">
-          <p>Runs the comparison on 18 sample cases, including look-alikes that should not match, and checks the answers.</p>
-          <p class="hint">Approvals and rejections below are people's decisions, not a measure of accuracy.</p>
-          <dl id="match-eval-scores" class="tiles"></dl>
-          <p id="match-eval-status" class="status" role="status"></p>
-          <p id="match-eval-error" class="error" role="alert"></p>
-          <button id="run-match-eval" type="button" class="secondary confirm">Run matching eval</button>
-          <div id="match-eval-cases" hidden></div>
-        </div>
-      </section>
-
-      <section class="group">
-        <h2>Human Review Insights</h2>
-        <dl id="insights" class="tiles"></dl>
-        <p class="hint">Correction rate is the share of confirmed commitments a person changed, including filling in details the notes left out. It is not a measure of AI accuracy.</p>
-      </section>
-
-      <section class="group">
-        <h2>Cost and performance</h2>
-        <dl id="run-totals" class="tiles"></dl>
-      </section>
-
-      <section id="comparison-group" class="group" hidden>
-        <h2>Cross-meeting comparison</h2>
-        <dl id="comparison-totals" class="tiles"></dl>
-      </section>
-
-      <section class="group">
-        <h2>Extraction history</h2>
-        <p id="runs-empty" class="panel empty">No extractions yet. Capture a meeting to see its cost and speed here.</p>
-        <ul id="runs" class="rows"></ul>
-      </section>
+      <div class="ledger-header">
+        <h1 tabindex="-1">AI Performance</h1>
+        <button id="export-report" type="button" class="secondary small">Export AI performance report</button>
+      </div>
+      <p class="lede">Measure extraction quality, human oversight, reliability and operating cost.</p>
+      <div class="view-tabs" role="group" aria-label="AI Performance views">
+        <button type="button" data-view="overview" aria-pressed="true">Overview</button>
+        <button type="button" data-view="evaluations" aria-pressed="false">Evaluations</button>
+        <button type="button" data-view="history" aria-pressed="false">Run History</button>
+      </div>
+      <div id="view-overview"></div>
+      <div id="view-evaluations" hidden></div>
+      <div id="view-history" hidden></div>
     </section>
   </main>
 
@@ -406,6 +372,8 @@
   <script src="validation.js"></script>
   <script src="ledger-logic.js"></script>
   <script src="commitment-intelligence.js"></script>
+  <script src="metrics.js"></script>
   <script src="app.js"></script>
+  <script src="performance.js"></script>
 </body>
 </html>
