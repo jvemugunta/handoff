@@ -46,11 +46,20 @@ const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 let toastTimer;
 
-function toast(message) {
+function toast(message, onUndo) {
+  const hide = () => $('toast').classList.remove('visible');
   clearTimeout(toastTimer);
-  $('toast').textContent = message;
+  $('toast').replaceChildren(message);
+  if (onUndo) {
+    const undo = el('button', { type: 'button', textContent: 'Undo' });
+    undo.addEventListener('click', () => {
+      hide();
+      onUndo();
+    });
+    $('toast').append(undo);
+  }
   $('toast').classList.add('visible');
-  toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3000);
+  toastTimer = setTimeout(hide, onUndo ? 7000 : 3000);
 }
 
 /* Navigation */
@@ -87,15 +96,15 @@ function setBadge(id, count, description) {
 
 // Count badges and the Capture, Review, Track steps, all worked out from real data
 function updateNavigation() {
-  const ledger = readLedger();
+  const items = readLedger();
   const pending = pendingItems().length;
   setBadge('badge-review', pending, 'to review');
-  setBadge('badge-ledger', ledger.filter((item) => item.group === 'overdue').length, 'overdue');
+  setBadge('badge-ledger', items.filter((item) => item.status === 'overdue').length, 'overdue');
 
   const steps = {
     capture: { available: true, complete: Boolean(review.meeting) },
     review: { available: Boolean(review.meeting), complete: review.added > 0 && !pending },
-    ledger: { available: ledger.length > 0, complete: false },
+    ledger: { available: items.length > 0, complete: false },
   };
   $('steps').hidden = currentScreen === 'stats';
   for (const step of document.querySelectorAll('.step')) {
@@ -497,7 +506,7 @@ function renderCard(item) {
 }
 
 function badge(label, tone, iconId) {
-  return el('span', { className: `badge ${tone}` }, icon(iconId), label);
+  return el('span', { className: `badge ${tone}` }, ...(iconId ? [icon(iconId)] : []), label);
 }
 
 function cardBadges(item) {
@@ -528,17 +537,26 @@ function sourceQuote(item) {
 const formatConfidence = (value) => (Number.isFinite(value) ? `${value}%` : 'Unknown');
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 
+// `strict` means every detail is required before saving
+function newForm(item, { strict, needsAcknowledgement }) {
+  return {
+    strict,
+    needsAcknowledgement,
+    text: item.text,
+    owner: item.owner || '',
+    due_date: item.due_date || '',
+    priority: item.priority || 'medium',
+    acknowledged: false,
+  };
+}
+
+function openReviewForm(item) {
+  const strict = item.state === 'pending' && needsReview(item);
+  changeItem(item, { form: newForm(item, { strict, needsAcknowledgement: strict && isLowConfidence(item) }) });
+}
+
 function readView(item) {
-  const openForm = () => changeItem(item, {
-    form: {
-      resolving: item.state === 'pending' && needsReview(item),
-      text: item.text,
-      owner: item.owner || '',
-      due_date: item.due_date || '',
-      priority: item.priority,
-      acknowledged: false,
-    },
-  });
+  const openForm = () => openReviewForm(item);
   const dismiss = actionButton('Dismiss', () =>
     changeItem(item, { state: 'dismissed' }, { message: 'Commitment dismissed.', moveOn: true }));
   const edit = actionButton('Edit', openForm);
@@ -570,10 +588,9 @@ function readView(item) {
   ];
 }
 
-// Resolving confirms the item on save, so everything must be complete first.
-// A plain edit can be saved incomplete, which sends the item back to Needs Attention.
-function editView(item) {
-  const { form } = item;
+// The edit form for Review and the Ledger. `onSave` gets the cleaned values.
+// A form that isn't strict can be saved incomplete, which sends the item back to Needs Attention.
+function commitmentForm(item, form, { saveLabel, onSave, onCancel }) {
   const fieldId = (name) => `${item.id}-${name}`;
   const errors = {};
 
@@ -602,18 +619,17 @@ function editView(item) {
     due_date: form.due_date || null,
     priority: form.priority,
   });
-  const needsAcknowledgement = form.resolving && isLowConfidence(item);
 
   const inputs = {
     text: el('textarea', { rows: 2, required: true }),
-    owner: el('input', { type: 'text', autocomplete: 'off', required: form.resolving }),
-    due_date: el('input', { type: 'date', required: form.resolving }),
+    owner: el('input', { type: 'text', autocomplete: 'off', required: form.strict }),
+    due_date: el('input', { type: 'date', required: form.strict }),
     priority: el('select', {}, ...['high', 'medium', 'low'].map((value) =>
       el('option', { value, textContent: capitalize(value) }))),
     acknowledged: el('input', { type: 'checkbox', required: true }),
   };
   const save = el('button', {
-    type: 'submit', className: 'secondary confirm', textContent: form.resolving ? 'Save & Confirm' : 'Save',
+    type: 'submit', className: 'secondary confirm', textContent: saveLabel,
   });
   const hint = el('p', { className: 'status' });
 
@@ -625,17 +641,17 @@ function editView(item) {
       owner: issues.includes('missing_owner') && 'Please assign an owner.',
       due_date: (issues.includes('missing_due_date') && 'Please select a due date.')
         || (issues.includes('overdue') && 'This date is in the past. You can still save it.'),
-      acknowledged: needsAcknowledgement && !form.acknowledged && 'Please review and acknowledge this commitment.',
+      acknowledged: form.needsAcknowledgement && !form.acknowledged && 'Please review and acknowledge this commitment.',
     };
     for (const [key, message] of Object.entries(messages)) {
       if (!errors[key]) continue;
       if (errors[key].textContent !== (message || '')) errors[key].textContent = message || '';
       inputs[key].setAttribute('aria-invalid', String(Boolean(message) && !(key === 'due_date' && issues.includes('overdue'))));
     }
-    save.disabled = form.resolving
-      ? !canBeConfirmed(candidate, form.acknowledged)
+    save.disabled = form.strict
+      ? isMissingDetails(candidate) || (form.needsAcknowledgement && !form.acknowledged)
       : issues.includes('missing_text');
-    hint.textContent = !form.resolving && !save.disabled && isMissingDetails(candidate)
+    hint.textContent = !form.strict && !save.disabled && isMissingDetails(candidate)
       ? 'You can save this, but it will need attention again before it can be confirmed.' : '';
   }
 
@@ -646,18 +662,28 @@ function editView(item) {
       field('owner', 'Owner', inputs.owner),
       field('due_date', 'Due date', inputs.due_date),
       field('priority', 'Priority', inputs.priority)),
-    ...(needsAcknowledgement ? [field('acknowledged',
+    ...(form.needsAcknowledgement ? [field('acknowledged',
       'I have reviewed this commitment against the original meeting notes and confirm it is accurate.',
       inputs.acknowledged)] : []),
     hint,
-    el('div', { className: 'card-actions' }, save, actionButton('Cancel', () => changeItem(item, { form: null }))));
+    el('div', { className: 'card-actions' }, save, actionButton('Cancel', onCancel)));
 
   node.addEventListener('submit', (event) => {
     event.preventDefault();
     if (save.disabled) return;
     const { text, owner, due_date, priority } = edited();
-    const changes = { text, owner, due_date, priority, form: null };
-    if (form.resolving) {
+    onSave({ text, owner, due_date, priority });
+  });
+  check();
+  return node;
+}
+
+// In Review, resolving an item confirms it. Editing one keeps its state if it is still complete.
+function editView(item) {
+  const { form } = item;
+  const onSave = (values) => {
+    const changes = { ...values, form: null };
+    if (form.strict) {
       Object.assign(changes, { state: 'confirmed', acknowledged: form.acknowledged, confirmed_at: new Date().toISOString() });
       const message = isHumanEdited({ ...item, ...changes }) ? 'Commitment corrected and confirmed.' : 'Commitment confirmed.';
       changeItem(item, changes, { message, moveOn: true });
@@ -665,9 +691,12 @@ function editView(item) {
     }
     const revoked = revokeIfInvalid(Object.assign(item, changes));
     changeItem(item, {}, { message: revoked ? 'Confirmation removed. This commitment needs attention.' : 'Commitment corrected.' });
-  });
-  check();
-  return [node];
+  };
+  return [commitmentForm(item, form, {
+    saveLabel: form.strict ? 'Save & Confirm' : 'Save',
+    onSave,
+    onCancel: () => changeItem(item, { form: null }),
+  })];
 }
 
 function toLedgerRecord(item) {
@@ -682,6 +711,7 @@ function toLedgerRecord(item) {
     status: 'open',
     created_at: new Date().toISOString(),
     done_at: null,
+    source_quote: item.source_quote,
     original_text: item.original.text,
     original_owner: item.original.owner,
     original_due_date: item.original.due_date,
@@ -717,62 +747,32 @@ function addConfirmedToLedger() {
 
 $('add').addEventListener('click', addConfirmedToLedger);
 
-/* Ledger */
+/* Ledger (statuses, metrics, filters and sorting are in ledger-logic.js) */
 
-const GROUPS = [['overdue', 'Overdue'], ['open', 'Open'], ['done', 'Completed']];
+const ledger = {
+  filters: { ...NO_FILTERS },
+  sort: 'urgent',
+  expanded: new Set(), // ids with their details open
+  forms: new Map(), // id to unsaved edit form
+  day: todayIso(), // the date the screen was last drawn for
+};
 
-// Overdue is worked out from the due date, never stored, so it can't go stale
-function ledgerStatus(commitment) {
-  if (commitment.status === 'done') return 'done';
-  return commitment.due_date && commitment.due_date < todayIso() ? 'overdue' : 'open';
-}
-
-// Unfinished items nobody can be held to yet. These are also counted as open or overdue.
-function needsAttention(item) {
-  return item.group !== 'done' && (!item.owner || !item.due_date);
-}
-
-function localIso(timestamp) {
-  return todayIso(new Date(timestamp));
-}
-
-// Days since the meeting. The count stops when the item is done.
-function ageInDays(commitment) {
-  const start = commitment.meeting_date || localIso(commitment.created_at);
-  const end = commitment.done_at ? localIso(commitment.done_at) : todayIso();
-  return Math.max(0, Math.round((Date.parse(end) - Date.parse(start)) / 86400000));
-}
+const STATUS_BADGES = {
+  open: ['Open', 'info', 'icon-clock'],
+  overdue: ['Overdue', 'danger', 'icon-alert-circle'],
+  attention: ['Needs Attention', 'warning', 'icon-alert'],
+  completed: ['Completed', 'success', 'icon-check'],
+};
+const PRIORITY_TONES = { high: 'danger', medium: 'warning', low: 'neutral' };
 
 function readLedger() {
-  const meetings = new Map(store.read('meetings').map((meeting) => [meeting.id, meeting]));
-  return store.read('commitments').map((commitment) => {
-    const meeting = meetings.get(commitment.meeting_id);
-    return {
-      ...commitment,
-      group: ledgerStatus(commitment),
-      meeting_title: meeting?.title || 'Unknown meeting',
-      meeting_date: meeting?.date,
-    };
+  const { meeting } = review;
+  return buildLedgerItems({
+    commitments: store.read('commitments'),
+    drafts: attentionItems().map((item) => ({ ...item, meeting_id: meeting.id, created_at: meeting.created_at })),
+    meetings: meeting ? [...store.read('meetings'), meeting] : store.read('meetings'),
+    today: todayIso(),
   });
-}
-
-const byDueDate = (a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999');
-const byDoneDate = (a, b) => (b.done_at || '').localeCompare(a.done_at || '');
-
-const ownerValue = (commitment) => (commitment.owner ? `name:${commitment.owner}` : 'none');
-
-function matchesOwner(commitment) {
-  const selected = $('filter-owner').value;
-  return selected === 'all' || ownerValue(commitment) === selected;
-}
-
-function renderOwnerFilter(items) {
-  const selected = $('filter-owner').value || 'all';
-  const names = [...new Set(items.map((item) => item.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const options = [['all', 'Everyone'], ...names.map((name) => [`name:${name}`, name])];
-  if (items.some((item) => !item.owner)) options.push(['none', 'Unassigned']);
-  $('filter-owner').replaceChildren(...options.map(([value, textContent]) => el('option', { value, textContent })));
-  $('filter-owner').value = options.some(([value]) => value === selected) ? selected : 'all';
 }
 
 function openLedger() {
@@ -780,79 +780,346 @@ function openLedger() {
   renderLedger();
 }
 
+const hasFilters = () => Object.keys(NO_FILTERS).some((key) => ledger.filters[key] !== NO_FILTERS[key]);
+
+function setFilters(changes) {
+  Object.assign(ledger.filters, changes);
+  renderLedger();
+}
+
+// The active filters in words, for the result count and the follow-up summary
+function describeFilters() {
+  const { search, owner, status, priority, meeting, due } = ledger.filters;
+  return [
+    search.trim() && `matching "${search.trim()}"`,
+    owner !== 'all' && (owner === 'none' ? 'Unassigned' : owner.slice('name:'.length)),
+    status !== 'all' && STATUS_LABELS[status],
+    priority !== 'all' && `${capitalize(priority)} priority`,
+    meeting !== 'all' && meeting,
+    due !== 'all' && (due === 'today' ? 'Due today' : 'Due in next 7 days'),
+  ].filter(Boolean).join(', ');
+}
+
+function setOptions(select, options, key) {
+  // A filter whose last commitment has gone would otherwise hide everything
+  if (!options.some(([value]) => value === ledger.filters[key])) ledger.filters[key] = 'all';
+  select.replaceChildren(...options.map(([value, textContent]) => el('option', { value, textContent })));
+  select.value = ledger.filters[key];
+}
+
+function renderFilterControls(items) {
+  const unique = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  setOptions($('filter-owner'), [
+    ['all', 'Everyone'],
+    ...unique(items.map((item) => item.owner)).map((name) => [`name:${name}`, name]),
+    ...(items.some((item) => !item.owner) ? [['none', 'Unassigned']] : []),
+  ], 'owner');
+  setOptions($('filter-meeting'), [
+    ['all', 'All meetings'],
+    ...unique(items.map((item) => item.meeting_title)).map((title) => [title, title]),
+  ], 'meeting');
+  $('filter-status').value = ledger.filters.status;
+  $('filter-priority').value = ledger.filters.priority;
+  $('sort').value = ledger.sort;
+  if ($('search').value !== ledger.filters.search) $('search').value = ledger.filters.search;
+}
+
 function renderLedger() {
+  const today = todayIso();
+  ledger.day = today;
   const items = readLedger();
-  renderOwnerFilter(items);
-  const count = (test) => items.filter(test).length;
-  $('count-open').textContent = count((item) => item.group === 'open');
-  $('count-overdue').textContent = count((item) => item.group === 'overdue');
-  $('count-attention').textContent = count(needsAttention);
-  $('count-completed').textContent = count((item) => item.group === 'done');
   $('ledger-empty').hidden = items.length > 0;
-  $('ledger-overview').hidden = !items.length;
-  $('ledger-filters').hidden = !items.length;
-  $('ledger-actions').hidden = !items.length;
-
-  const status = $('filter-status').value;
-  const visible = items.filter((item) => matchesOwner(item) && (status === 'all' || item.group === status));
-  const sections = GROUPS.flatMap(([group, title]) => {
-    const rows = visible.filter((item) => item.group === group).sort(group === 'done' ? byDoneDate : byDueDate);
-    if (!rows.length) return [];
-    return [el('section', { className: `group ${group}` },
-      el('h2', { textContent: `${title} (${rows.length})` }),
-      el('ul', { className: 'rows' }, ...rows.map(renderRow)))];
-  });
-  if (items.length && !sections.length) {
-    sections.push(el('p', { className: 'lede', textContent: 'No commitments match these filters.' }));
-  }
-  $('ledger-groups').replaceChildren(...sections);
-  $('copy').disabled = !items.some((item) => item.group !== 'done' && matchesOwner(item));
+  $('ledger-dashboard').hidden = !items.length;
   updateNavigation();
+  if (!items.length) return;
+
+  renderFilterControls(items);
+  renderDashboard(ledgerMetrics(items, today));
+
+  const visible = sortItems(filterItems(items, ledger.filters, today), ledger.sort);
+  const scope = describeFilters();
+  $('ledger-result').textContent = `Showing ${visible.length} of ${plural(items.length, 'commitment')}`
+    + (scope ? `. Filters: ${scope}` : '');
+  $('clear-filters').hidden = !scope;
+  $('ledger-table').hidden = !visible.length;
+  $('ledger-no-match').hidden = visible.length > 0;
+  $('copy').disabled = !visible.length;
+  for (const body of $('ledger-table').querySelectorAll('tbody')) body.remove();
+  $('ledger-table').append(...visible.map(renderLedgerItem));
 }
 
-function renderRow(item) {
-  const checkbox = el('input', { type: 'checkbox', id: `done-${item.id}`, checked: item.group === 'done' });
+function renderDashboard(metrics) {
+  for (const card of document.querySelectorAll('.summary-card')) {
+    card.querySelector('.summary-count').textContent = metrics[card.dataset.status];
+    card.setAttribute('aria-pressed', String(ledger.filters.status === card.dataset.status));
+  }
+  const rate = metrics.completion_rate;
+  $('completion-rate').textContent = rate === null ? '—' : formatPercent(rate);
+  $('completion-detail').textContent = rate === null
+    ? 'No confirmed commitments yet' : `${metrics.completed} of ${metrics.accepted} completed`;
+  $('completion-bar').value = rate || 0;
+  $('due-today-count').textContent = metrics.due_today;
+  $('due-week-count').textContent = metrics.due_this_week;
+  for (const [id, due] of [['due-today', 'today'], ['due-week', 'week']]) {
+    $(id).setAttribute('aria-pressed', String(ledger.filters.due === due));
+  }
+  const { oldest } = metrics;
+  $('oldest-age').textContent = oldest ? plural(oldest.age, 'day') : '—';
+  $('oldest-empty').hidden = Boolean(oldest);
+  $('oldest-more').hidden = !oldest;
+  $('oldest-detail').textContent = oldest ? `${oldest.text} (${oldest.owner})` : '';
+}
+
+function initials(name) {
+  const parts = name.trim().split(/\s+/);
+  return [parts[0], ...(parts.length > 1 ? [parts.at(-1)] : [])].map((part) => [...part][0].toUpperCase()).join('');
+}
+
+function ownerCell(item) {
+  const avatar = el('span', { className: `avatar ${item.owner ? '' : 'missing'}`, textContent: item.owner ? initials(item.owner) : '?' });
+  avatar.setAttribute('aria-hidden', 'true');
+  return el('span', { className: 'owner' }, avatar, el('span', { textContent: item.owner || 'Unassigned' }));
+}
+
+const shortDate = (iso) => {
+  const [year, month, day] = iso.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+function dueCell(item) {
+  if (!item.due_date) return ['No date'];
+  const days = daysBetween(todayIso(), item.due_date);
+  if (item.status === 'open' && days < 2) return [days === 0 ? 'Today' : 'Tomorrow'];
+  if (item.status !== 'overdue') return [shortDate(item.due_date)];
+  return [shortDate(item.due_date), el('span', { className: 'overdue-by', textContent: `${plural(item.days_overdue, 'day')} overdue` })];
+}
+
+function formatAge(age) {
+  if (age === null) return '—';
+  return age === 0 ? 'Today' : plural(age, 'day');
+}
+
+// One <tbody> per commitment: a row, plus a second row when details or the edit form are open
+function renderLedgerItem(item) {
+  const open = ledger.expanded.has(item.id) || ledger.forms.has(item.id);
+  const checkbox = el('input', { type: 'checkbox', id: `done-${item.id}`, checked: item.status === 'completed' });
+  checkbox.setAttribute('aria-label', item.status === 'attention'
+    ? `Resolve before completing: ${item.text}` : `Completed: ${item.text}`);
+  checkbox.disabled = item.status === 'attention';
   checkbox.addEventListener('change', () => setDone(item, checkbox.checked));
-  const remove = el('button', { type: 'button', className: 'delete', textContent: 'Delete' });
-  remove.setAttribute('aria-label', `Delete: ${item.text}`);
-  remove.addEventListener('click', () => deleteCommitment(item));
-  const age = ageInDays(item);
-  const due = el('span', { className: 'due', textContent: item.due_date ? `Due ${formatDate(item.due_date)}` : 'No due date' });
-  return el('li', { className: 'row' },
-    checkbox,
-    el('div', {},
-      el('label', { htmlFor: checkbox.id, textContent: item.text }),
-      el('p', { className: 'row-meta' }, el('span', { textContent: item.owner || 'Unassigned' }), due),
-      el('p', { className: 'row-meta' },
-        el('span', { textContent: item.meeting_title }),
-        el('span', { textContent: `${age} ${age === 1 ? 'day' : 'days'} old` }))),
-    remove);
+
+  const title = el('button', { type: 'button', className: 'row-title', id: `title-${item.id}` },
+    el('span', { textContent: item.text }), icon('icon-chevron'));
+  title.setAttribute('aria-expanded', String(open));
+  title.addEventListener('click', () => toggleDetails(item));
+
+  const cell = (label, className, ...content) => {
+    const td = el('td', { className }, ...content);
+    td.dataset.label = label;
+    td.setAttribute('role', 'cell');
+    return td;
+  };
+  const row = el('tr', { className: 'ledger-row' },
+    cell('', 'col-check', checkbox),
+    cell('', 'col-title', title, el('span', { className: 'row-meeting', textContent: item.meeting_title })),
+    cell('Owner', 'col-owner', ownerCell(item)),
+    cell('Due date', 'col-due', ...dueCell(item)),
+    cell('Priority', 'col-priority', item.priority ? badge(capitalize(item.priority), PRIORITY_TONES[item.priority]) : '—'),
+    cell('Age', 'col-age', formatAge(item.age)),
+    cell('Status', 'col-status', badge(...STATUS_BADGES[item.status])),
+    cell('', 'col-actions', ...itemActions(item)));
+  row.setAttribute('role', 'row');
+
+  const body = el('tbody', { className: `ledger-item ${item.status}` }, row);
+  body.setAttribute('role', 'rowgroup');
+  if (open) {
+    const td = el('td', { colSpan: 8 }, ...(ledger.forms.has(item.id) ? [ledgerForm(item)] : itemDetails(item)));
+    td.setAttribute('role', 'cell');
+    const extra = el('tr', { className: 'ledger-extra' }, td);
+    extra.setAttribute('role', 'row');
+    body.append(extra);
+  }
+  return body;
 }
 
-function setDone(item, done) {
+function itemActions(item) {
+  const menuButton = (label, onClick, className = '') => {
+    const button = el('button', { type: 'button', className, textContent: label });
+    button.addEventListener('click', onClick);
+    return button;
+  };
+  const resolve = () => resolveItem(item);
+  const summary = el('summary', {}, icon('icon-more'));
+  summary.setAttribute('aria-label', `Actions for ${item.text}`);
+  const menu = el('details', { className: 'menu' }, summary, el('div', { className: 'menu-items' },
+    menuButton(ledger.expanded.has(item.id) ? 'Hide details' : 'View details', () => toggleDetails(item)),
+    ...(item.status === 'attention' ? [menuButton('Resolve', resolve)] : [
+      menuButton('Edit', () => openLedgerForm(item)),
+      item.status === 'completed'
+        ? menuButton('Reopen', () => setDone(item, false))
+        : menuButton('Mark complete', () => setDone(item, true)),
+    ]),
+    // A draft is dismissed in Review, where the decision is recorded
+    ...(item.is_draft ? [] : [menuButton('Delete', () => deleteCommitment(item), 'destructive')])));
+  return item.status === 'attention'
+    ? [actionButton('Resolve', resolve, 'confirm small'), menu]
+    : [menu];
+}
+
+// Only one actions menu stays open, and Escape or a click elsewhere closes it
+function closeMenus(except) {
+  for (const menu of document.querySelectorAll('.menu[open]')) if (menu !== except) menu.open = false;
+}
+document.addEventListener('click', (event) => closeMenus(event.target.closest('.menu')));
+document.addEventListener('keydown', (event) => {
+  const menu = event.key === 'Escape' && document.querySelector('.menu[open]');
+  if (!menu) return;
+  menu.open = false;
+  menu.querySelector('summary').focus();
+});
+
+function toggleDetails(item) {
+  if (ledger.forms.has(item.id)) return;
+  if (!ledger.expanded.delete(item.id)) ledger.expanded.add(item.id);
+  renderLedger();
+  focusItem(item.id);
+}
+
+function focusItem(id) {
+  ($(`title-${id}`) || $('search')).focus({ preventScroll: true });
+}
+
+function formatTimestamp(timestamp) {
+  return localDay(timestamp)
+    ? new Date(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null;
+}
+
+function itemDetails(item) {
+  const { record } = item;
+  const verified = item.is_draft ? 'Awaiting review' : record.human_verified ? 'Human verified' : 'Not recorded';
+  const facts = [
+    ['Owner', item.owner || 'Unassigned'],
+    ['Meeting', item.meeting_title],
+    ['Meeting date', item.meeting_date && shortDate(item.meeting_date)],
+    ['Due date', item.due_date ? shortDate(item.due_date) : 'No date'],
+    ['Priority', item.priority && capitalize(item.priority)],
+    ['Status', STATUS_LABELS[item.status]],
+    ['Age', item.age !== null && formatAge(item.age)],
+    ['AI confidence', formatConfidence(record.original_confidence ?? record.confidence)],
+    ['Verification', verified],
+    ['Confirmed', formatTimestamp(record.confirmed_at)],
+    ['Completed', item.status === 'completed' && formatTimestamp(record.done_at)],
+  ].filter(([, value]) => value);
+  return [
+    el('p', { className: 'full-text', textContent: item.text }),
+    factList('facts', facts),
+    ...sourceQuote(record),
+    ...correctionDetails(item),
+  ];
+}
+
+// Only for items saved with the AI's original answer
+function correctionDetails({ record, owner, due_date, priority, text }) {
+  if (!('original_confidence' in record)) return [];
+  const originalDue = isValidDate(record.original_due_date) ? record.original_due_date : null;
+  const show = {
+    owner: (value) => value || 'Unassigned',
+    'due date': (value) => (value ? longDate(value) : 'No date'),
+    priority: (value) => (value ? capitalize(value) : 'None'),
+    description: (value) => value,
+  };
+  const rows = [
+    ['owner', cleanOwner(record.original_owner), owner],
+    ['due date', originalDue, due_date],
+    ['priority', record.original_priority, priority],
+    ['description', record.original_text, text],
+  ].filter(([, before, after]) => before !== after)
+    .flatMap(([name, before, after]) => [[`Original ${name}`, show[name](before)], [`Current ${name}`, show[name](after)]]);
+  return [el('details', { className: 'help' },
+    el('summary', { textContent: 'AI extraction and human corrections' }),
+    ...(rows.length ? [] : [el('p', { textContent: 'No corrections. This matches what the AI extracted.' })]),
+    factList('facts corrections', [
+      ...rows,
+      ['Original AI confidence', formatConfidence(record.original_confidence)],
+      ['Verification', record.human_verified ? 'Human verified' : 'Not recorded'],
+    ]))];
+}
+
+// Drafts are resolved in Review. Older ledger items with missing details are fixed in place.
+function resolveItem(item) {
+  if (!item.is_draft) {
+    openLedgerForm(item);
+    return;
+  }
+  showScreen('review');
+  openReviewForm(review.items.find((draft) => draft.id === item.id));
+}
+
+function openLedgerForm(item) {
+  const needsAcknowledgement = item.status === 'attention' && !item.record.human_verified && isLowConfidence(item.record);
+  ledger.forms.set(item.id, newForm(item, { strict: true, needsAcknowledgement }));
+  renderLedger();
+  const form = document.querySelector(`[id^="${item.id}-"]`)?.closest('form');
+  form?.querySelector('[aria-invalid="true"], textarea').focus();
+}
+
+function closeLedgerForm(id) {
+  ledger.forms.delete(id);
+  renderLedger();
+  focusItem(id);
+}
+
+function ledgerForm(item) {
+  const resolving = item.status === 'attention';
+  return commitmentForm(item.record, ledger.forms.get(item.id), {
+    saveLabel: resolving ? 'Save & Confirm' : 'Save',
+    onCancel: () => closeLedgerForm(item.id),
+    onSave: (values) => {
+      const confirmation = resolving ? { human_verified: true, confirmed_at: new Date().toISOString() } : {};
+      if (!updateCommitment(item.id, { ...values, ...confirmation })) return;
+      closeLedgerForm(item.id);
+      toast(resolving ? 'Commitment confirmed.' : 'Commitment updated.');
+    },
+  });
+}
+
+function saveCommitments(change) {
   $('ledger-error').textContent = '';
   try {
-    store.write('commitments', store.read('commitments').map((commitment) => (commitment.id === item.id
-      ? { ...commitment, status: done ? 'done' : 'open', done_at: done ? new Date().toISOString() : null }
-      : commitment)));
-    toast(done ? 'Commitment completed.' : 'Commitment reopened.');
+    store.write('commitments', change(store.read('commitments')));
+    return true;
   } catch {
     $('ledger-error').textContent = 'Could not save. This browser is blocking storage or it is full.';
+    return false;
   }
-  renderLedger();
-  // The row may have moved group or been filtered out
-  ($(`done-${item.id}`) || $('filter-status')).focus({ preventScroll: true });
+}
+
+const updateCommitment = (id, changes) => saveCommitments((records) =>
+  records.map((record) => (record?.id === id ? { ...record, ...changes } : record)));
+
+function setDone(item, done) {
+  const { status, done_at = null } = item.record;
+  const refresh = () => {
+    renderLedger();
+    ($(`done-${item.id}`) || $('search')).focus({ preventScroll: true });
+  };
+  if (item.status !== 'attention') {
+    const saved = updateCommitment(item.id, { status: done ? 'done' : 'open', done_at: done ? new Date().toISOString() : null });
+    if (saved) {
+      toast(done ? 'Commitment completed.' : 'Commitment reopened.', () => {
+        updateCommitment(item.id, { status, done_at });
+        refresh();
+      });
+    }
+  }
+  refresh();
 }
 
 function deleteCommitment(item) {
   if (!confirm(`Delete "${item.text}"? This can't be undone.`)) return;
-  $('ledger-error').textContent = '';
-  try {
-    store.write('commitments', store.read('commitments').filter((commitment) => commitment.id !== item.id));
-    toast('Commitment deleted.');
-  } catch {
-    $('ledger-error').textContent = 'Could not delete. This browser is blocking storage.';
-  }
+  if (saveCommitments((records) => records.filter((record) => record?.id !== item.id))) toast('Commitment deleted.');
+  ledger.expanded.delete(item.id);
+  ledger.forms.delete(item.id);
   renderLedger();
   $('screen-ledger').querySelector('h1').focus({ preventScroll: true });
 }
@@ -869,24 +1136,66 @@ async function copyText(text) {
 }
 
 $('copy').addEventListener('click', async () => {
-  const items = readLedger().filter((item) => item.group !== 'done' && matchesOwner(item)).sort(byDueDate);
-  const lines = items.map((item) => {
-    const due = item.due_date ? `due ${formatDate(item.due_date)}` : 'no due date';
-    const overdue = item.group === 'overdue' ? ' (overdue)' : '';
-    return `- ${item.text} | ${item.owner || 'Unassigned'} | ${due}${overdue} | ${item.meeting_title}`;
-  });
+  const today = todayIso();
+  const items = filterItems(readLedger(), ledger.filters, today);
   $('ledger-error').textContent = '';
   try {
-    await copyText(lines.join('\n'));
-    toast(`Copied ${plural(lines.length, 'open item')}.`);
+    await copyText(followUpSummary(items, describeFilters(), today));
+    toast('Follow-up summary copied.');
   } catch {
     $('ledger-error').textContent = 'Could not copy. Your browser blocked clipboard access.';
   }
 });
 
-for (const id of ['filter-owner', 'filter-status']) {
-  $(id).addEventListener('change', openLedger);
+for (const card of document.querySelectorAll('.summary-card')) {
+  card.addEventListener('click', () => {
+    const { status } = card.dataset;
+    setFilters({ status: ledger.filters.status === status ? 'all' : status, due: 'all' });
+  });
 }
+for (const [id, due] of [['due-today', 'today'], ['due-week', 'week']]) {
+  $(id).addEventListener('click', () => setFilters({ due: ledger.filters.due === due ? 'all' : due, status: 'all' }));
+}
+for (const key of ['owner', 'priority', 'meeting']) {
+  $(`filter-${key}`).addEventListener('change', (event) => setFilters({ [key]: event.target.value }));
+}
+$('filter-status').addEventListener('change', (event) => setFilters({ status: event.target.value, due: 'all' }));
+$('search').addEventListener('input', (event) => setFilters({ search: event.target.value }));
+$('sort').addEventListener('change', (event) => {
+  ledger.sort = event.target.value;
+  renderLedger();
+});
+for (const id of ['clear-filters', 'clear-filters-empty']) {
+  $(id).addEventListener('click', () => {
+    setFilters({ ...NO_FILTERS });
+    $('search').focus({ preventScroll: true });
+  });
+}
+$('toggle-filters').addEventListener('click', () => {
+  const open = $('ledger-filters').classList.toggle('open');
+  $('toggle-filters').setAttribute('aria-expanded', String(open));
+});
+$('empty-capture').addEventListener('click', () => showScreen('capture'));
+$('empty-sample').addEventListener('click', () => {
+  showScreen('capture');
+  $('samples').classList.remove('collapsed');
+  $('sample-cards').querySelector('button').focus();
+});
+
+// Overdue and due-today counts change at midnight, even if the page is left open
+function refreshDates() {
+  if (todayIso() === ledger.day || document.activeElement.closest('form')) return;
+  ledger.day = todayIso();
+  if (currentScreen === 'ledger') renderLedger();
+  if (currentScreen === 'review') renderReview();
+  updateNavigation();
+}
+setInterval(refreshDates, 60000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (currentScreen === 'ledger' && !document.activeElement.closest('form')) renderLedger();
+  refreshDates();
+});
 
 /* Stats */
 

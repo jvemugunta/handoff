@@ -22,6 +22,12 @@
     <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="icon-alert-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v4.5M12 15.9v.1"/></symbol>
+    <symbol id="icon-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.3l2.4 2.4 4.6-5"/></symbol>
+    <symbol id="icon-clipboard" viewBox="0 0 24 24"><path d="M9 4.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2h-2M9 3h6v3.5H9zM9 12h6M9 16h4"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+    <symbol id="icon-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01"/></symbol>
+    <symbol id="icon-device" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.5 19.5h19"/></symbol>
     <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
     <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6zM8.8 12l2.3 2.3 4.2-4.4"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
@@ -130,7 +136,7 @@
                     <ul>
                       <li><strong>Masked:</strong> our server replaces email addresses, phone numbers and 13 to 19 digit card numbers with placeholders before the AI sees your notes.</li>
                       <li><strong>Sent to the AI:</strong> the masked notes and the meeting date go to Anthropic's Claude model. The meeting title is not sent.</li>
-                      <li><strong>Stored in this browser:</strong> meeting titles and dates, commitments, the source sentence for items under review, and usage figures. The full notes are not stored.</li>
+                      <li><strong>Stored in this browser:</strong> meeting titles and dates, commitments with the sentence each one came from, and usage figures. The full notes are not stored.</li>
                       <li><strong>Limits:</strong> masking looks for common patterns. It does not cover names or addresses, and unusual formats can be missed, so leave out anything sensitive.</li>
                     </ul>
                   </details>
@@ -173,49 +179,155 @@
     </section>
 
     <section id="screen-ledger" class="screen wide" hidden>
-      <h1 tabindex="-1">Commitment Ledger</h1>
-      <p class="lede">Every confirmed commitment, tracked until it is done.</p>
-      <p id="ledger-empty" class="panel empty">Nothing here yet. Confirm commitments in Review, then add them to the ledger.</p>
-      <div id="ledger-overview" class="panel overview">
-        <h2 id="overview-heading">Commitment overview</h2>
-        <table aria-labelledby="overview-heading">
-          <thead>
-            <tr>
-              <th scope="col"><span class="marker open"></span>Open</th>
-              <th scope="col"><span class="marker overdue"></span>Overdue</th>
-              <th scope="col"><span class="marker attention"></span>Needs attention</th>
-              <th scope="col"><span class="marker completed"></span>Completed</th>
+      <div class="ledger-header">
+        <h1 tabindex="-1">Commitment Ledger</h1>
+        <p class="saved-in"><svg class="icon" aria-hidden="true"><use href="#icon-device"/></svg>Saved in this browser</p>
+      </div>
+      <p class="lede">Track commitments across meetings, identify overdue actions and keep ownership clear.</p>
+
+      <div id="ledger-empty" class="panel empty-state">
+        <svg class="icon" aria-hidden="true"><use href="#icon-clipboard"/></svg>
+        <h2>Your commitments will appear here.</h2>
+        <p>Capture a meeting and confirm your first commitments to start tracking actions across meetings.</p>
+        <div class="empty-actions">
+          <button id="empty-capture" type="button" class="primary">Capture a meeting</button>
+          <button id="empty-sample" type="button" class="secondary">Try a sample meeting</button>
+        </div>
+      </div>
+
+      <div id="ledger-dashboard" hidden>
+        <div class="summary-cards" role="group" aria-label="Filter by status">
+          <button type="button" class="summary-card open" data-status="open" aria-pressed="false">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#icon-clock"/></svg></span>
+            <span class="summary-count"></span>
+            <span class="summary-label">Open</span>
+            <span class="summary-sub">Active commitments</span>
+          </button>
+          <button type="button" class="summary-card overdue" data-status="overdue" aria-pressed="false">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#icon-alert-circle"/></svg></span>
+            <span class="summary-count"></span>
+            <span class="summary-label">Overdue</span>
+            <span class="summary-sub">Past their due date</span>
+          </button>
+          <button type="button" class="summary-card attention" data-status="attention" aria-pressed="false">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg></span>
+            <span class="summary-count"></span>
+            <span class="summary-label">Needs Attention</span>
+            <span class="summary-sub">Requires human review</span>
+          </button>
+          <button type="button" class="summary-card completed" data-status="completed" aria-pressed="false">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#icon-check-circle"/></svg></span>
+            <span class="summary-count"></span>
+            <span class="summary-label">Completed</span>
+            <span class="summary-sub">Successfully closed</span>
+          </button>
+        </div>
+
+        <section class="panel insights" aria-labelledby="insights-heading">
+          <h2 id="insights-heading">Accountability Insights</h2>
+          <div class="insight-row">
+            <div class="insight">
+              <span class="insight-label" id="completion-label">Completion rate</span>
+              <span class="insight-value" id="completion-rate"></span>
+              <progress id="completion-bar" max="1" value="0" aria-labelledby="completion-label"></progress>
+              <span class="hint" id="completion-detail"></span>
+            </div>
+            <button type="button" class="insight" id="due-today" aria-pressed="false">
+              <span class="insight-label">Due today</span>
+              <span class="insight-value" id="due-today-count"></span>
+              <span class="hint">Select to filter</span>
+            </button>
+            <button type="button" class="insight" id="due-week" aria-pressed="false">
+              <span class="insight-label">Due in next 7 days</span>
+              <span class="insight-value" id="due-week-count"></span>
+              <span class="hint">Select to filter</span>
+            </button>
+            <div class="insight">
+              <span class="insight-label">Oldest open commitment</span>
+              <span class="insight-value" id="oldest-age"></span>
+              <span class="hint" id="oldest-empty">Nothing outstanding</span>
+              <details id="oldest-more" class="help">
+                <summary>Which one?</summary>
+                <p id="oldest-detail"></p>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <div class="toolbar">
+          <div class="field search">
+            <label for="search">Search commitments</label>
+            <input id="search" type="search" autocomplete="off" placeholder="Text, owner or meeting">
+          </div>
+          <button id="toggle-filters" type="button" class="secondary" aria-expanded="false" aria-controls="ledger-filters">Filters and sorting</button>
+          <div id="ledger-filters" class="filters">
+            <div class="field">
+              <label for="filter-owner">Owner</label>
+              <select id="filter-owner"></select>
+            </div>
+            <div class="field">
+              <label for="filter-status">Status</label>
+              <select id="filter-status">
+                <option value="all">All</option>
+                <option value="open">Open</option>
+                <option value="overdue">Overdue</option>
+                <option value="attention">Needs Attention</option>
+                <option value="completed">Completed</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="filter-priority">Priority</label>
+              <select id="filter-priority">
+                <option value="all">All</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="filter-meeting">Meeting</label>
+              <select id="filter-meeting"></select>
+            </div>
+            <div class="field">
+              <label for="sort">Sort by</label>
+              <select id="sort">
+                <option value="urgent">Most urgent first</option>
+                <option value="due_asc">Due date: Earliest first</option>
+                <option value="due_desc">Due date: Latest first</option>
+                <option value="oldest">Oldest commitments first</option>
+                <option value="newest">Newest commitments first</option>
+                <option value="priority">Priority: High to low</option>
+                <option value="owner">Owner: A to Z</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="result-row">
+          <p id="ledger-result" class="status" role="status"></p>
+          <button id="clear-filters" type="button" class="text-button" hidden>Clear filters</button>
+          <button id="copy" type="button" class="primary">Copy follow-up summary</button>
+        </div>
+        <p id="ledger-error" class="error" role="alert"></p>
+
+        <table id="ledger-table" class="ledger-table" role="table" aria-label="Commitments">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader"><span class="visually-hidden">Completed</span></th>
+              <th scope="col" role="columnheader">Commitment</th>
+              <th scope="col" role="columnheader">Owner</th>
+              <th scope="col" role="columnheader">Due Date</th>
+              <th scope="col" role="columnheader">Priority</th>
+              <th scope="col" role="columnheader">Age</th>
+              <th scope="col" role="columnheader">Status</th>
+              <th scope="col" role="columnheader"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
-          <tbody>
-            <tr>
-              <td id="count-open"></td>
-              <td id="count-overdue"></td>
-              <td id="count-attention"></td>
-              <td id="count-completed"></td>
-            </tr>
-          </tbody>
         </table>
-      </div>
-      <div id="ledger-filters" class="filters">
-        <div class="field">
-          <label for="filter-owner">Owner</label>
-          <select id="filter-owner"></select>
+        <div id="ledger-no-match" class="panel empty-state" hidden>
+          <p>No commitments match your filters.</p>
+          <button id="clear-filters-empty" type="button" class="secondary">Clear filters</button>
         </div>
-        <div class="field">
-          <label for="filter-status">Status</label>
-          <select id="filter-status">
-            <option value="all">All</option>
-            <option value="overdue">Overdue</option>
-            <option value="open">Open</option>
-            <option value="done">Completed</option>
-          </select>
-        </div>
-      </div>
-      <div id="ledger-groups"></div>
-      <div id="ledger-actions" class="action-bar">
-        <p id="ledger-error" class="error" role="alert"></p>
-        <button id="copy" type="button" class="primary">Copy open items</button>
       </div>
     </section>
 
@@ -257,6 +369,7 @@
 
   <script src="samples.js"></script>
   <script src="validation.js"></script>
+  <script src="ledger-logic.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

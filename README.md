@@ -8,7 +8,7 @@ Paste meeting notes or a transcript. Handoff pulls out who committed to what, by
 
 1. **Capture**: try one of three sample meetings, paste notes, or upload a `.txt` or `.md` file, then extract.
 2. **Review**: confirm, edit or dismiss each commitment. Anything missing an owner or due date, or under 70% confidence, comes first and must be resolved before it can be confirmed. Each card shows the sentence it came from.
-3. **Commitment Ledger**: every commitment across meetings, grouped into overdue, open and completed. Filter by owner or status, mark items done, delete them, or copy the open ones as text.
+3. **Commitment Ledger**: a dashboard of every commitment across meetings. Four cards count open, overdue, needs attention and completed, and filter the list when selected. Below them are the completion rate, what is due soon and the oldest open item. Search, filter and sort the list, open an item to see its source sentence and what a person corrected, or copy a follow-up summary for email or chat.
 4. **AI Performance**: tokens, cost and latency for each extraction, plus an accuracy eval you can run yourself, with a meeting-by-meeting comparison of expected and extracted commitments.
 
 ## Try it in two minutes
@@ -46,17 +46,19 @@ confirmed items ──▶ localStorage
 | `eval/cases.json` | 15 sample meetings with the commitments we expect from each |
 | `validation.js` | The rules a commitment must meet, used by the badges, buttons, edit form and ledger save |
 | `samples.js` | The three sample meetings |
+| `ledger-logic.js` | Ledger status, age, metrics, filters, sorting and the follow-up summary text |
 | `app.js` | All other browser code, in order: storage, feedback, navigation, capture, samples, review, ledger, stats |
 | `index.html`, `styles.css` | The four screens and their styling, designed for phones first |
 
 ### Design decisions
 
 - **A person confirms everything.** Missing owners and dates must be filled in, and items under 70% confidence need an explicit acknowledgement. The rules are checked again when saving to the ledger, not only by disabling buttons.
+- **Every commitment has exactly one status,** checked in this order: completed, needs attention, overdue, open. It is worked out from today's date each time and never stored, so it can't go stale. Items due today are not overdue.
+- **Dashboard numbers are plain arithmetic.** Completion rate is completed items divided by all ledger items, leaving out drafts still in review. No AI calls are involved.
 - **The AI's original answer is kept.** Each ledger item stores what the model said beside the corrected version, so corrections can be measured.
 - **Personal data is removed before the model call.** Emails, phone numbers and card numbers become `[EMAIL]`, `[PHONE]` and `[CARD]`.
 - **The model gets a small calendar.** The prompt includes the meeting date and the 14 days after it, so "next Friday" is looked up rather than calculated.
 - **Output is checked twice.** The API is given a JSON schema, then the server validates every field, including that dates are real. Bad output gives a clear error, not a broken card.
-- **Overdue is never stored.** It is worked out from the due date each time, so it can't go stale.
 
 ### Saved data
 
@@ -65,7 +67,7 @@ Kept in localStorage and linked by ID:
 - `handoff.meetings`: id, title, date, created_at
 - `handoff.commitments`: id, meeting_id, text, owner, due_date, priority, confidence, status, created_at, done_at. Newer items also have the AI's original values (original_text, original_owner, original_due_date, original_priority, original_confidence), human_verified, human_edited, confirmed_at and validation_issues.
 - `handoff.runs`: id, meeting_id, model, input_tokens, output_tokens, cost_usd, latency_ms, created_at
-- `handoff.draft`: the review in progress, including source sentences but not the full notes
+- `handoff.draft`: the review in progress, including source sentences but not the full notes. Unresolved items in it also appear in the ledger as Needs Attention
 - `handoff.reviews`: one record per extracted commitment, without its text, used for Human Review Insights
 
 ## Run it locally
