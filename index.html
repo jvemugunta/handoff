@@ -3,109 +3,260 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Handoff</title>
+  <title>Handoff — AI Commitment Tracker</title>
+  <meta name="description" content="Handoff turns meeting notes into accountable action. Extract commitments, identify ownership gaps and track every action until completion.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- Icons, used with <use href="#id"> -->
+  <svg hidden aria-hidden="true">
+    <symbol id="icon-capture" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11.5v6M9 14.5h6"/></symbol>
+    <symbol id="icon-review" viewBox="0 0 24 24"><path d="M9 4.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2h-2M9 3h6v3.5H9zM9 13.5l2.2 2.2 4-4.2"/></symbol>
+    <symbol id="icon-ledger" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+    <symbol id="icon-stats" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4zM12 10v4M12 16.9v.1"/></symbol>
+    <symbol id="icon-message" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-3.6 15.1L4 20.5l1.2-4.2A8 8 0 0 1 12 4z"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6zM8.8 12l2.3 2.3 4.2-4.4"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+  </svg>
+
   <header class="topbar">
-    <span class="brand">Handoff</span>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+        <rect class="logo-tile" width="36" height="36" rx="9"/>
+        <path d="M8.5 18.5l7 6.5 12-13.5"/>
+        <circle cx="8.5" cy="18.5" r="3.4"/>
+        <circle cx="27.5" cy="11.5" r="3.4"/>
+      </svg>
+      <span class="wordmark">Handoff</span>
+      <span class="descriptor">AI Commitment Tracker</span>
+    </div>
     <nav class="tabs" aria-label="Screens">
-      <button type="button" class="tab" data-screen="capture" aria-current="page">Capture</button>
-      <button type="button" class="tab" data-screen="review">Review</button>
-      <button type="button" class="tab" data-screen="ledger">Ledger</button>
-      <button type="button" class="tab" data-screen="stats">Stats</button>
+      <button type="button" class="tab" data-screen="capture" aria-current="page">
+        <svg class="icon" aria-hidden="true"><use href="#icon-capture"/></svg>
+        <span>Capture</span>
+      </button>
+      <button type="button" class="tab" data-screen="review">
+        <svg class="icon" aria-hidden="true"><use href="#icon-review"/></svg>
+        <span>Review</span>
+        <span id="badge-review" class="count warning" hidden></span>
+      </button>
+      <button type="button" class="tab" data-screen="ledger">
+        <svg class="icon" aria-hidden="true"><use href="#icon-ledger"/></svg>
+        <span><span class="wide-only">Commitment </span>Ledger</span>
+        <span id="badge-ledger" class="count danger" hidden></span>
+      </button>
+      <button type="button" class="tab" data-screen="stats">
+        <svg class="icon" aria-hidden="true"><use href="#icon-stats"/></svg>
+        <span>AI <span class="wide-only">Performance</span><span class="narrow-only">Stats</span></span>
+      </button>
     </nav>
   </header>
 
+  <p id="toast" class="toast" role="status"></p>
+
   <main>
-    <section id="screen-capture">
-      <h1 tabindex="-1">Capture a meeting</h1>
-      <p class="lede">Paste your notes and get a list of who owes what, by when.</p>
+    <ol id="steps" class="steps" aria-label="Workflow">
+      <li><button type="button" class="step" data-screen="capture" aria-current="step"><span class="step-dot">1</span>Capture<span class="step-state visually-hidden"></span></button></li>
+      <li><button type="button" class="step" data-screen="review"><span class="step-dot">2</span>Review<span class="step-state visually-hidden"></span></button></li>
+      <li><button type="button" class="step" data-screen="ledger"><span class="step-dot">3</span>Track<span class="step-state visually-hidden"></span></button></li>
+    </ol>
+
+    <section id="screen-capture" class="screen">
+      <div class="hero">
+        <h1 tabindex="-1">Turn meeting notes into accountable action.</h1>
+        <p class="lede">Extract commitments, identify ownership gaps and track every action until completion.</p>
+      </div>
 
       <p id="extract-off" class="notice" role="status" hidden>Extraction is switched off right now. You can still use your ledger.</p>
 
       <form id="capture-form">
         <fieldset id="capture-fields">
-          <label for="title">Meeting title</label>
-          <input id="title" type="text" required maxlength="120" autocomplete="off" placeholder="Weekly product sync">
+          <section id="samples" class="samples" aria-labelledby="samples-heading">
+            <div class="samples-header">
+              <h2 id="samples-heading">Try a sample meeting</h2>
+              <p class="hint">Choose a scenario to see Handoff in action.</p>
+              <button id="change-sample" type="button" class="text-button">Change sample</button>
+            </div>
+            <div id="sample-cards" class="sample-cards"></div>
+          </section>
 
-          <label for="date">Meeting date</label>
-          <input id="date" type="date" required>
+          <div class="panel capture-panel">
+            <div class="title-row">
+              <div class="field">
+                <label for="title">Meeting title</label>
+                <input id="title" type="text" required maxlength="120" autocomplete="off" placeholder="Weekly product sync">
+              </div>
+              <div class="field">
+                <label for="date">Meeting date</label>
+                <input id="date" type="date" required>
+              </div>
+            </div>
 
-          <label for="notes">Notes or transcript</label>
-          <textarea id="notes" required rows="12" maxlength="100000" placeholder="Priya will send the revised budget by Friday…" aria-describedby="privacy"></textarea>
+            <div class="field">
+              <div class="label-row">
+                <label for="notes">Meeting notes or transcript</label>
+                <p id="word-count" class="hint"></p>
+              </div>
+              <textarea id="notes" required maxlength="100000" placeholder="Paste meeting notes, a Teams transcript, Zoom transcript or action items here..." aria-describedby="word-count"></textarea>
+            </div>
 
-          <label for="file" class="file-label">Or load a .txt or .md file</label>
-          <input id="file" type="file" accept=".txt,.md">
+            <div class="notes-tools">
+              <div class="upload">
+                <input id="file" type="file" accept=".txt,.md" class="visually-hidden">
+                <label for="file" class="upload-button"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Upload .txt or .md</label>
+                <span id="file-name" class="hint"></span>
+              </div>
+              <div class="sample-status">
+                <p id="sample-message" class="status" role="status"></p>
+                <button id="clear-sample" type="button" class="text-button" hidden>Clear sample</button>
+              </div>
+            </div>
 
-          <p id="privacy" class="hint">Emails, phone numbers and card numbers are removed before the notes go to the AI model.</p>
-
-          <button id="extract" type="submit" class="primary">Extract commitments</button>
+            <div class="submit-row">
+              <div class="privacy">
+                <svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg>
+                <div>
+                  <p>Emails, phone numbers and card numbers are masked before AI processing.</p>
+                  <details>
+                    <summary>How it works</summary>
+                    <ul>
+                      <li><strong>Masked:</strong> our server replaces email addresses, phone numbers and 13 to 19 digit card numbers with placeholders before the AI sees your notes.</li>
+                      <li><strong>Sent to the AI:</strong> the masked notes and the meeting date go to Anthropic's Claude model. The meeting title is not sent.</li>
+                      <li><strong>Stored in this browser:</strong> meeting titles and dates, commitments, the source sentence for items under review, and usage figures. The full notes are not stored.</li>
+                      <li><strong>Limits:</strong> masking looks for common patterns. It does not cover names or addresses, and unusual formats can be missed, so leave out anything sensitive.</li>
+                    </ul>
+                  </details>
+                </div>
+              </div>
+              <button id="extract" type="submit" class="primary">
+                <span id="extract-label">Extract commitments</span>
+                <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg>
+              </button>
+            </div>
+          </div>
         </fieldset>
         <p id="capture-status" class="status" role="status"></p>
-        <p id="capture-error" class="error" role="alert"></p>
+        <div class="error-row">
+          <p id="capture-error" class="error" role="alert"></p>
+          <button id="retry" type="button" class="secondary" hidden>Retry</button>
+        </div>
       </form>
     </section>
 
-    <section id="screen-review" hidden>
+    <section id="screen-review" class="screen" hidden>
       <h1 tabindex="-1">Review commitments</h1>
-      <p id="review-summary" class="lede"></p>
-      <ul id="cards" class="cards"></ul>
+      <p class="lede">Verify AI-extracted commitments before adding them to your ledger.</p>
+      <p id="review-notice" class="notice success" role="status"></p>
+      <p id="review-summary" class="meeting-name"></p>
+      <button id="back-to-capture" type="button" class="secondary" hidden></button>
+      <dl id="review-counts" class="tiles" hidden></dl>
+      <details id="confidence-help" class="help">
+        <summary>What is AI confidence?</summary>
+        <p>An AI-generated estimate of extraction confidence. Human review is recommended for uncertain items.</p>
+      </details>
+      <div id="cards"></div>
       <div id="review-actions" class="action-bar">
-        <p id="review-status" class="status" role="status"></p>
-        <p id="review-error" class="error" role="alert"></p>
+        <div>
+          <p id="review-status" class="status" role="status"></p>
+          <p id="review-error" class="error" role="alert"></p>
+        </div>
         <button id="add" type="button" class="primary">Add to ledger</button>
       </div>
     </section>
 
-    <section id="screen-ledger" hidden>
-      <h1 tabindex="-1">Ledger</h1>
-      <p id="ledger-summary" class="lede"></p>
+    <section id="screen-ledger" class="screen wide" hidden>
+      <h1 tabindex="-1">Commitment Ledger</h1>
+      <p class="lede">Every confirmed commitment, tracked until it is done.</p>
+      <p id="ledger-empty" class="panel empty">Nothing here yet. Confirm commitments in Review, then add them to the ledger.</p>
+      <div id="ledger-overview" class="panel overview">
+        <h2 id="overview-heading">Commitment overview</h2>
+        <table aria-labelledby="overview-heading">
+          <thead>
+            <tr>
+              <th scope="col"><span class="marker open"></span>Open</th>
+              <th scope="col"><span class="marker overdue"></span>Overdue</th>
+              <th scope="col"><span class="marker attention"></span>Needs attention</th>
+              <th scope="col"><span class="marker completed"></span>Completed</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td id="count-open"></td>
+              <td id="count-overdue"></td>
+              <td id="count-attention"></td>
+              <td id="count-completed"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <div id="ledger-filters" class="filters">
-        <div>
+        <div class="field">
           <label for="filter-owner">Owner</label>
           <select id="filter-owner"></select>
         </div>
-        <div>
+        <div class="field">
           <label for="filter-status">Status</label>
           <select id="filter-status">
             <option value="all">All</option>
             <option value="overdue">Overdue</option>
             <option value="open">Open</option>
-            <option value="done">Done</option>
+            <option value="done">Completed</option>
           </select>
         </div>
       </div>
       <div id="ledger-groups"></div>
       <div id="ledger-actions" class="action-bar">
-        <p id="ledger-status" class="status" role="status"></p>
         <p id="ledger-error" class="error" role="alert"></p>
         <button id="copy" type="button" class="primary">Copy open items</button>
       </div>
     </section>
 
-    <section id="screen-stats" hidden>
-      <h1 tabindex="-1">Stats</h1>
-      <p class="lede">What each extraction costs and how long it takes.</p>
+    <section id="screen-stats" class="screen wide" hidden>
+      <h1 tabindex="-1">AI Performance</h1>
+      <p class="lede">Monitor extraction quality, processing time and estimated cost.</p>
 
-      <div id="eval-card" class="card" hidden>
-        <h2>Accuracy</h2>
-        <p id="eval-intro" class="eval-note">Runs the extractor on 15 sample meetings and compares the results with the expected commitments.</p>
-        <dl id="eval-scores" class="scores" hidden></dl>
-        <p id="eval-status" class="status" role="status"></p>
-        <p id="eval-error" class="error" role="alert"></p>
-        <button id="run-eval" type="button" class="primary">Run eval</button>
-        <div id="eval-cases" hidden></div>
-      </div>
+      <section id="eval-card" class="group" hidden>
+        <h2>Extraction quality</h2>
+        <div class="panel">
+          <p id="eval-intro">Runs the extractor on 15 sample meetings and compares the results with the expected commitments.</p>
+          <p class="hint">These scores are measured against known answers. AI confidence on a review card is the model's own estimate.</p>
+          <dl id="eval-scores" class="tiles"></dl>
+          <p id="eval-status" class="status" role="status"></p>
+          <p id="eval-error" class="error" role="alert"></p>
+          <button id="run-eval" type="button" class="primary">Run eval</button>
+          <div id="eval-cases" hidden></div>
+        </div>
+      </section>
 
       <section class="group">
-        <h2>Extraction runs</h2>
-        <p id="runs-empty" class="status">No runs yet. Capture a meeting first.</p>
+        <h2>Human Review Insights</h2>
+        <dl id="insights" class="tiles"></dl>
+        <p class="hint">Correction rate is the share of confirmed commitments a person changed, including filling in details the notes left out. It is not a measure of AI accuracy.</p>
+      </section>
+
+      <section class="group">
+        <h2>Cost and performance</h2>
+        <dl id="run-totals" class="tiles"></dl>
+      </section>
+
+      <section class="group">
+        <h2>Extraction history</h2>
+        <p id="runs-empty" class="panel empty">No extractions yet. Capture a meeting to see its cost and speed here.</p>
         <ul id="runs" class="rows"></ul>
       </section>
     </section>
   </main>
 
+  <script src="samples.js"></script>
+  <script src="validation.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

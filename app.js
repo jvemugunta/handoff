@@ -1,4 +1,3 @@
-const CONFIRM_THRESHOLD = 70;
 const $ = (id) => document.getElementById(id);
 
 /* Storage */
@@ -41,9 +40,25 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/* Feedback */
+
+let toastTimer;
+
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = message;
+  $('toast').classList.add('visible');
+  toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3000);
+}
+
 /* Navigation */
 
+let currentScreen = 'capture';
+
 function showScreen(name) {
+  currentScreen = name;
   if (name === 'capture') showIfExtractionIsOff();
   if (name === 'ledger') openLedger();
   if (name === 'stats') openStats();
@@ -52,12 +67,46 @@ function showScreen(name) {
     if (tab.dataset.screen === name) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
+  updateNavigation();
   window.scrollTo(0, 0);
   $(`screen-${name}`).querySelector('h1').focus({ preventScroll: true });
 }
 
 for (const tab of document.querySelectorAll('.tab[data-screen]')) {
   tab.addEventListener('click', () => showScreen(tab.dataset.screen));
+}
+for (const step of document.querySelectorAll('.step')) {
+  step.addEventListener('click', () => showScreen(step.dataset.screen));
+}
+$('back-to-capture').addEventListener('click', () => showScreen('capture'));
+
+function setBadge(id, count, description) {
+  $(id).hidden = !count;
+  $(id).replaceChildren(String(count), el('span', { className: 'visually-hidden', textContent: ` ${description}` }));
+}
+
+// Count badges and the Capture, Review, Track steps, all worked out from real data
+function updateNavigation() {
+  const ledger = readLedger();
+  const pending = pendingItems().length;
+  setBadge('badge-review', pending, 'to review');
+  setBadge('badge-ledger', ledger.filter((item) => item.group === 'overdue').length, 'overdue');
+
+  const steps = {
+    capture: { available: true, complete: Boolean(review.meeting) },
+    review: { available: Boolean(review.meeting), complete: review.added > 0 && !pending },
+    ledger: { available: ledger.length > 0, complete: false },
+  };
+  $('steps').hidden = currentScreen === 'stats';
+  for (const step of document.querySelectorAll('.step')) {
+    const { available, complete } = steps[step.dataset.screen];
+    const current = step.dataset.screen === currentScreen;
+    step.disabled = !available && !current;
+    step.classList.toggle('complete', complete && !current);
+    step.querySelector('.step-state').textContent = complete && !current ? ' (completed)' : '';
+    if (current) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
+  }
 }
 
 /* Capture */
@@ -78,27 +127,140 @@ async function showIfExtractionIsOff() {
   $('extract').disabled = off;
 }
 
+const SLOW_REQUEST_MS = 8000;
+let slowRequestTimer;
+
 function setLoading(loading) {
   $('capture-fields').disabled = loading;
   $('extract').classList.toggle('loading', loading);
-  $('extract').textContent = loading ? 'Extracting…' : 'Extract commitments';
-  $('capture-status').textContent = loading ? 'Reading your notes. Longer transcripts take longer.' : '';
+  $('extract-label').textContent = loading ? 'Extracting commitments...' : 'Extract commitments';
+  $('capture-status').textContent = loading ? 'Identifying actions, owners and deadlines from your meeting notes.' : '';
+  clearTimeout(slowRequestTimer);
+  if (loading) {
+    slowRequestTimer = setTimeout(() => {
+      $('capture-status').textContent = 'Still processing your notes. Longer transcripts may take a little more time.';
+    }, SLOW_REQUEST_MS);
+  }
 }
+
+function showCaptureError(message, canRetry = false) {
+  $('capture-error').textContent = message;
+  $('retry').hidden = !canRetry;
+}
+
+$('retry').addEventListener('click', () => $('capture-form').requestSubmit());
+
+function updateWordCount() {
+  const notes = $('notes').value;
+  const words = notes.trim() ? notes.trim().split(/\s+/).length : 0;
+  $('word-count').textContent = `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}, `
+    + `${notes.length.toLocaleString()} of ${$('notes').maxLength.toLocaleString()} characters`;
+}
+
+$('notes').addEventListener('input', updateWordCount);
 
 $('file').addEventListener('change', async (event) => {
   const file = event.target.files[0];
+  $('file-name').textContent = '';
   if (!file) return;
-  $('capture-error').textContent = '';
+  showCaptureError('');
   if (!/\.(txt|md)$/i.test(file.name)) {
-    $('capture-error').textContent = 'Only .txt and .md files are supported.';
+    showCaptureError('Only .txt and .md files are supported.');
     event.target.value = '';
     return;
   }
   try {
     $('notes').value = await file.text();
+    // The notes are no longer the sample's, so its title shouldn't label them
+    if (activeSample && $('title').value === activeSample.title) $('title').value = '';
+    setActiveSample(null);
+    updateWordCount();
+    $('file-name').textContent = file.name;
+    toast('File uploaded.');
   } catch {
-    $('capture-error').textContent = 'That file could not be read.';
+    showCaptureError('That file could not be read.');
   }
+});
+
+/* Sample meetings (defined in samples.js) */
+
+let activeSample = null;
+
+function icon(id) {
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNamespace, 'svg');
+  const use = document.createElementNS(svgNamespace, 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', `#${id}`);
+  svg.append(use);
+  return svg;
+}
+
+function fillCapture({ title, date, notes }) {
+  $('title').value = title;
+  $('date').value = date;
+  $('notes').value = notes;
+  $('file').value = '';
+  $('file-name').textContent = '';
+  showCaptureError('');
+  updateWordCount();
+}
+
+// True when the form holds anything other than the untouched sample, or an empty form
+function hasUserInput() {
+  const untouched = activeSample || { title: '', date: $('date').defaultValue, notes: '' };
+  return ['title', 'date', 'notes'].some((id) => $(id).value.trim() !== untouched[id]);
+}
+
+function setActiveSample(sample) {
+  activeSample = sample;
+  for (const card of $('sample-cards').children) {
+    card.setAttribute('aria-pressed', String(card.dataset.sample === sample?.id));
+  }
+  $('sample-message').textContent = sample ? 'Sample loaded. Select Extract commitments to see the results.' : '';
+  $('clear-sample').hidden = !sample;
+  $('samples').classList.toggle('collapsed', Boolean(sample)); // only has an effect on phones
+}
+
+function loadSample(sample) {
+  if (hasUserInput() && !confirm('Replace the meeting details you entered with this sample?')) return;
+  const values = { ...sample, date: todayIso() };
+  fillCapture(values);
+  setActiveSample(values);
+  const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('extract').scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function clearSample() {
+  if (hasUserInput() && !confirm('You changed this sample. Clear it and lose your changes?')) return;
+  fillCapture({ title: '', date: todayIso(), notes: '' });
+  setActiveSample(null);
+  $('title').focus();
+}
+
+$('sample-cards').append(...SAMPLE_MEETINGS.map((sample) => {
+  const card = el('button', { type: 'button', className: 'sample-card' },
+    el('span', { className: 'icon-tile' }, icon(sample.icon)),
+    el('span', {},
+      el('span', { className: 'sample-title', textContent: sample.card }),
+      el('span', { className: 'sample-description', textContent: sample.description })),
+    icon('icon-check'));
+  card.dataset.sample = sample.id;
+  card.setAttribute('aria-pressed', 'false');
+  card.addEventListener('click', () => loadSample(sample));
+  return card;
+}));
+
+$('clear-sample').addEventListener('click', clearSample);
+$('change-sample').addEventListener('click', () => {
+  $('samples').classList.remove('collapsed');
+  $('sample-cards').querySelector('button').focus();
+});
+$('capture-form').addEventListener('reset', () => {
+  setActiveSample(null);
+  $('file-name').textContent = '';
+  setTimeout(updateWordCount); // the fields are cleared after this event
 });
 
 async function postJson(url, body) {
@@ -124,13 +286,13 @@ $('capture-form').addEventListener('submit', async (event) => {
   const title = $('title').value.trim();
   const notes = $('notes').value.trim();
   const date = $('date').value;
-  $('capture-error').textContent = '';
+  showCaptureError('');
   if (!title || !date || !notes) {
-    $('capture-error').textContent = 'Add a meeting title, date and some notes first.';
+    showCaptureError('Add a meeting title, date and some notes first.');
     return;
   }
   const unsaved = review.items.filter((item) => item.state !== 'dismissed').length;
-  if (unsaved && !confirm(`${unsaved} reviewed or waiting commitments are not in the ledger yet. Replace them?`)) return;
+  if (unsaved && !confirm(`${plural(unsaved, 'commitment')} from ${review.meeting.title} ${unsaved === 1 ? 'is' : 'are'} not in the ledger yet. Replace with this meeting?`)) return;
 
   setLoading(true);
   try {
@@ -154,10 +316,11 @@ $('capture-form').addEventListener('submit', async (event) => {
     } catch {
       $('review-error').textContent = 'This browser is blocking storage, so nothing can be saved.';
     }
-    $('capture-form').reset();
+    // With nothing found, keep the notes so they can be edited and tried again
+    if (result.commitments.length) $('capture-form').reset();
     showScreen('review');
   } catch (error) {
-    $('capture-error').textContent = error.message;
+    showCaptureError(error.message, true);
   } finally {
     setLoading(false);
   }
@@ -166,61 +329,186 @@ $('capture-form').addEventListener('submit', async (event) => {
 /* Review */
 
 const review = { meeting: null, items: [], added: 0 };
-const needsConfirmation = (item) => item.confidence < CONFIRM_THRESHOLD;
+
+const ISSUE_BADGES = {
+  missing_text: ['Missing description', 'warning', 'icon-alert'],
+  missing_owner: ['Missing owner', 'warning', 'icon-alert'],
+  missing_due_date: ['Missing due date', 'warning', 'icon-alert'],
+  low_confidence: ['Needs human review', 'warning', 'icon-alert'],
+  overdue: ['Overdue', 'danger', 'icon-clock'],
+};
+
+const inState = (state) => review.items.filter((item) => item.state === state);
+const attentionItems = () => inState('pending').filter(needsReview);
+const readyItems = () => inState('pending').filter((item) => !needsReview(item));
+const pendingItems = () => [...attentionItems(), ...readyItems()]; // in the order shown
 
 function startReview(meeting, commitments) {
   review.meeting = meeting;
   review.added = 0;
-  review.items = commitments
-    .map((commitment) => ({ ...commitment, id: newId(), state: 'pending', editing: false }))
-    .sort((a, b) => needsConfirmation(b) - needsConfirmation(a));
+  review.items = commitments.map((commitment) => {
+    const { text, owner, due_date, priority, confidence, source_quote } = commitment;
+    const item = {
+      id: newId(),
+      text,
+      owner: cleanOwner(owner),
+      due_date: isValidDate(due_date) ? due_date : null,
+      priority,
+      confidence,
+      source_quote,
+      state: 'pending',
+      acknowledged: false,
+      confirmed_at: null,
+      original: { text, owner, due_date, priority, confidence }, // never changed after this
+    };
+    return { ...item, issues_found: validateCommitment(item, todayIso()) };
+  });
   $('review-error').textContent = '';
-  $('cards').replaceChildren(...review.items.map(renderCard));
+  saveReview();
+  renderReview();
+
+  const attention = attentionItems().length;
+  $('review-notice').textContent = review.items.length
+    ? `${plural(review.items.length, 'commitment')} identified. `
+      + (attention ? `${attention} ${attention === 1 ? 'needs' : 'need'} your attention.` : 'All are ready to confirm.')
+    : '';
+}
+
+// Compares final values, so an edit that is later reversed doesn't count
+function isHumanEdited(item) {
+  return item.text !== item.original.text
+    || item.owner !== cleanOwner(item.original.owner)
+    || item.due_date !== (isValidDate(item.original.due_date) ? item.original.due_date : null)
+    || item.priority !== item.original.priority;
+}
+
+// The draft lets a review survive a refresh. The review records feed Human Review
+// Insights: one per commitment, updated in place, so nothing is counted twice.
+function saveReview() {
+  try {
+    store.write('draft', { ...review, items: review.items.map(({ form, ...item }) => item) });
+    const records = new Map(store.read('reviews').map((record) => [record.id, record]));
+    for (const item of review.items) {
+      records.set(item.id, {
+        id: item.id,
+        meeting_id: review.meeting.id,
+        needed_review: item.issues_found.some((issue) => issue !== 'overdue'),
+        edited: isHumanEdited(item),
+        state: item.state,
+      });
+    }
+    store.write('reviews', [...records.values()]);
+  } catch {
+    $('review-error').textContent = 'This browser is blocking storage or it is full, so this review will be lost if you refresh.';
+  }
+}
+
+function restoreDraft() {
+  const draft = store.read('draft');
+  if (!draft.meeting || !Array.isArray(draft.items)) return;
+  const inLedger = new Set(store.read('commitments').map((commitment) => commitment.id));
+  review.meeting = draft.meeting;
+  review.items = draft.items.filter((item) => !inLedger.has(item.id));
+  review.added = draft.added + draft.items.length - review.items.length;
+  review.items.forEach(revokeIfInvalid);
+}
+
+// Returns true when a confirmation no longer holds and had to be removed
+function revokeIfInvalid(item) {
+  if (item.state !== 'confirmed' || canBeConfirmed(item, item.acknowledged)) return false;
+  Object.assign(item, { state: 'pending', acknowledged: false, confirmed_at: null });
+  return true;
+}
+
+function renderReview() {
+  const groups = [
+    ['Needs Attention', attentionItems()],
+    ['Ready to Confirm', readyItems()],
+    ['Confirmed', inState('confirmed')],
+    ['Dismissed', inState('dismissed')],
+  ];
+  $('cards').replaceChildren(...groups.filter(([, items]) => items.length).map(([title, items]) =>
+    el('section', { className: 'group' },
+      el('h2', { textContent: `${title} (${items.length})` }),
+      el('ul', { className: 'cards' }, ...items.map(renderCard)))));
   updateReview();
 }
 
 function updateReview() {
-  const count = (state) => review.items.filter((item) => item.state === state).length;
-  const confirmed = count('confirmed');
-  const pending = count('pending');
-  const editing = review.items.some((item) => item.editing);
+  const attention = attentionItems().length;
+  const ready = readyItems().length;
+  const confirmed = inState('confirmed').length;
+  const total = review.items.length + review.added;
 
   let summary = 'Nothing to review yet. Capture a meeting first.';
   if (review.meeting) {
-    const { title } = review.meeting;
-    if (review.items.length) summary = `From ${title}. Confirm the ones that are right.`;
-    else if (review.added) summary = `All done with ${title}.`;
-    else summary = `No commitments found in ${title}.`;
+    summary = total ? `From ${review.meeting.title}` : 'No actionable commitments were identified in these notes.';
   }
   $('review-summary').textContent = summary;
+  $('back-to-capture').hidden = total > 0;
+  $('back-to-capture').textContent = review.meeting ? 'Back to your notes' : 'Go to Capture';
+  $('confidence-help').hidden = !review.items.length;
 
-  $('review-actions').hidden = !review.items.length && !review.added;
-  $('add').hidden = !review.items.length;
-  $('add').disabled = !confirmed || editing;
+  $('review-counts').hidden = !total;
+  $('review-counts').replaceChildren(...factList('', [
+    ['Total extracted', total],
+    ['Needs attention', attention],
+    ['Ready to confirm', ready],
+    ['Confirmed', confirmed + review.added],
+  ]).children);
 
-  let status = `${confirmed} confirmed, ${pending} to review`;
-  if (editing) status = 'Save or cancel your edit first.';
-  else if (review.added && !confirmed) {
-    status = `${review.added} added to the ledger.${pending ? ` ${pending} still to review.` : ''}`;
-  }
-  $('review-status').textContent = status;
+  const editingConfirmed = inState('confirmed').some((item) => item.form);
+  $('review-actions').hidden = !total;
+  $('add').disabled = !confirmed || editingConfirmed;
+  $('add').textContent = confirmed ? `Add ${plural(confirmed, 'confirmed commitment')} to ledger` : 'Add to ledger';
+
+  const messages = [];
+  if (editingConfirmed) messages.push('Save or cancel your edit first.');
+  if (attention) messages.push(`${plural(attention, 'commitment')} still ${attention === 1 ? 'needs' : 'need'} attention.`);
+  if (ready) messages.push(`${ready} ready to confirm.`);
+  if (!attention && !ready && !confirmed) messages.push(`Review complete. ${review.added} added to the ledger.`);
+  $('review-status').textContent = messages.join(' ');
+  updateNavigation();
 }
 
-function refreshCard(item, card) {
-  const next = renderCard(item);
-  card.replaceWith(next);
-  next.querySelector('input, textarea, button').focus();
-  updateReview();
+// Applies a change, then moves focus: to the same card, or to the next one waiting
+function changeItem(item, changes, { message, moveOn = false } = {}) {
+  const position = pendingItems().indexOf(item);
+  Object.assign(item, changes);
+  $('review-notice').textContent = '';
+  $('review-error').textContent = '';
+  saveReview();
+  renderReview();
+  const waiting = pendingItems();
+  const target = moveOn && position >= 0 ? waiting[Math.min(position, waiting.length - 1)] : item;
+  const card = target && document.querySelector(`[data-item="${target.id}"]`);
+  const focusable = card
+    ? card.querySelector('[aria-invalid="true"]') || card.querySelector('textarea, button')
+    : $('add');
+  focusable.focus();
+  if (message) toast(message);
 }
 
 function renderCard(item) {
   const card = el('li', { className: `card ${item.state}` });
-  const update = (changes) => {
-    Object.assign(item, changes);
-    refreshCard(item, card);
-  };
-  card.append(...(item.editing ? editView(item, update) : readView(item, update)));
+  card.dataset.item = item.id;
+  card.append(...(item.form ? editView(item) : readView(item)));
   return card;
+}
+
+function badge(label, tone, iconId) {
+  return el('span', { className: `badge ${tone}` }, icon(iconId), label);
+}
+
+function cardBadges(item) {
+  if (item.state === 'dismissed') return [badge('Dismissed', 'neutral', 'icon-close')];
+  const issues = validateCommitment(item, todayIso());
+  const badges = issues
+    .filter((issue) => !(item.state === 'confirmed' && issue === 'low_confidence')) // a person has checked it
+    .map((issue) => badge(...ISSUE_BADGES[issue]));
+  if (item.state === 'confirmed') badges.unshift(badge('Human verified', 'success', 'icon-check'));
+  else if (!needsReview(item)) badges.unshift(badge('Ready to confirm', 'success', 'icon-check'));
+  return badges;
 }
 
 function actionButton(label, onClick, extraClass = '') {
@@ -230,115 +518,218 @@ function actionButton(label, onClick, extraClass = '') {
 }
 
 function sourceQuote(item) {
-  return item.source_quote ? [el('blockquote', { className: 'quote', textContent: item.source_quote })] : [];
+  return item.source_quote
+    ? [el('figure', { className: 'source' },
+      el('figcaption', { textContent: 'Source from meeting notes' }),
+      el('blockquote', { textContent: item.source_quote }))]
+    : [];
 }
 
-function readView(item, update) {
-  const nodes = [];
-  const badge = { confirmed: 'Confirmed', dismissed: 'Dismissed' }[item.state]
-    || (needsConfirmation(item) ? 'Needs confirmation' : '');
-  if (badge) nodes.push(el('p', { className: 'badge', textContent: badge }));
-  nodes.push(el('p', { className: 'card-text', textContent: item.text }), ...sourceQuote(item));
+const formatConfidence = (value) => (Number.isFinite(value) ? `${value}%` : 'Unknown');
+const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 
-  const facts = [
-    ['Owner', item.owner || 'Unassigned'],
-    ['Due', formatDate(item.due_date)],
-    ['Priority', item.priority[0].toUpperCase() + item.priority.slice(1)],
-    ['Confidence', `${item.confidence}%`],
-  ];
-  nodes.push(el('dl', { className: 'facts' }, ...facts.map(([name, value]) =>
-    el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: value })))));
+function readView(item) {
+  const openForm = () => changeItem(item, {
+    form: {
+      resolving: item.state === 'pending' && needsReview(item),
+      text: item.text,
+      owner: item.owner || '',
+      due_date: item.due_date || '',
+      priority: item.priority,
+      acknowledged: false,
+    },
+  });
+  const dismiss = actionButton('Dismiss', () =>
+    changeItem(item, { state: 'dismissed' }, { message: 'Commitment dismissed.', moveOn: true }));
+  const edit = actionButton('Edit', openForm);
+  // Undo keeps corrections, but a low-confidence item must be acknowledged again
+  const undo = actionButton('Undo', () =>
+    changeItem(item, { state: 'pending', acknowledged: false, confirmed_at: null }));
 
-  const edit = actionButton('Edit', () => update({ editing: true }));
-  const undo = actionButton('Undo', () => update({ state: 'pending' }));
-  const actions = {
-    pending: [
-      actionButton('Confirm', () => update({ state: 'confirmed' }), 'confirm'),
-      edit,
-      actionButton('Dismiss', () => update({ state: 'dismissed' })),
-    ],
-    confirmed: [undo, edit],
-    dismissed: [undo],
-  }[item.state];
-  nodes.push(el('div', { className: 'card-actions' }, ...actions));
-  return nodes;
-}
+  let actions;
+  if (item.state === 'confirmed') actions = [undo, edit];
+  else if (item.state === 'dismissed') actions = [undo];
+  else if (needsReview(item)) actions = [actionButton('Resolve & Confirm', openForm, 'confirm'), dismiss];
+  else {
+    const confirmItem = () => changeItem(item, { state: 'confirmed', confirmed_at: new Date().toISOString() },
+      { message: 'Commitment confirmed.', moveOn: true });
+    actions = [actionButton('Confirm', confirmItem, 'confirm'), edit, dismiss];
+  }
 
-function editView(item, update) {
-  const field = (label, input) => {
-    input.id = `${item.id}-${label.toLowerCase().replace(' ', '-')}`;
-    return [el('label', { htmlFor: input.id, textContent: label }), input];
-  };
-  const text = el('textarea', { rows: 3, required: true, value: item.text });
-  const owner = el('input', { type: 'text', value: item.owner || '', autocomplete: 'off' });
-  const due = el('input', { type: 'date', value: item.due_date || '' });
-  const priority = el('select', {}, ...['high', 'medium', 'low'].map((value) =>
-    el('option', { value, textContent: value[0].toUpperCase() + value.slice(1) })));
-  priority.value = item.priority;
-
-  const form = el('form', {},
+  return [
+    el('div', { className: 'badges' }, ...cardBadges(item)),
+    el('h3', { className: 'card-text', textContent: item.text }),
+    factList('facts', [
+      ['Owner', item.owner || 'Unassigned'],
+      ['Due date', formatDate(item.due_date)],
+      ['Priority', capitalize(item.priority)],
+      ['AI confidence', formatConfidence(item.confidence)],
+    ]),
     ...sourceQuote(item),
-    ...field('Commitment', text),
-    ...field('Owner', owner),
-    ...field('Due date', due),
-    ...field('Priority', priority),
-    el('div', { className: 'card-actions' },
-      el('button', { type: 'submit', className: 'secondary confirm', textContent: 'Save' }),
-      actionButton('Cancel', () => update({ editing: false }))));
+    el('div', { className: 'card-actions' }, ...actions),
+  ];
+}
 
-  form.addEventListener('submit', (event) => {
+// Resolving confirms the item on save, so everything must be complete first.
+// A plain edit can be saved incomplete, which sends the item back to Needs Attention.
+function editView(item) {
+  const { form } = item;
+  const fieldId = (name) => `${item.id}-${name}`;
+  const errors = {};
+
+  function field(key, label, input) {
+    const isCheckbox = input.type === 'checkbox';
+    input.id = fieldId(key);
+    if (isCheckbox) input.checked = form[key];
+    else input.value = form[key];
+    errors[key] = el('p', { id: fieldId(`${key}-error`), className: 'field-error' });
+    errors[key].setAttribute('aria-live', 'polite');
+    input.setAttribute('aria-describedby', errors[key].id);
+    input.addEventListener('input', () => {
+      form[key] = isCheckbox ? input.checked : input.value;
+      check();
+    });
+    const labelNode = el('label', { htmlFor: input.id, textContent: label });
+    return isCheckbox
+      ? el('div', { className: 'field' }, el('div', { className: 'checkbox' }, input, labelNode), errors[key])
+      : el('div', { className: 'field' }, labelNode, input, errors[key]);
+  }
+
+  const edited = () => ({
+    ...item,
+    text: form.text.trim(),
+    owner: cleanOwner(form.owner),
+    due_date: form.due_date || null,
+    priority: form.priority,
+  });
+  const needsAcknowledgement = form.resolving && isLowConfidence(item);
+
+  const inputs = {
+    text: el('textarea', { rows: 2, required: true }),
+    owner: el('input', { type: 'text', autocomplete: 'off', required: form.resolving }),
+    due_date: el('input', { type: 'date', required: form.resolving }),
+    priority: el('select', {}, ...['high', 'medium', 'low'].map((value) =>
+      el('option', { value, textContent: capitalize(value) }))),
+    acknowledged: el('input', { type: 'checkbox', required: true }),
+  };
+  const save = el('button', {
+    type: 'submit', className: 'secondary confirm', textContent: form.resolving ? 'Save & Confirm' : 'Save',
+  });
+  const hint = el('p', { className: 'status' });
+
+  function check() {
+    const candidate = edited();
+    const issues = validateCommitment(candidate, todayIso());
+    const messages = {
+      text: issues.includes('missing_text') && 'Please enter a commitment description.',
+      owner: issues.includes('missing_owner') && 'Please assign an owner.',
+      due_date: (issues.includes('missing_due_date') && 'Please select a due date.')
+        || (issues.includes('overdue') && 'This date is in the past. You can still save it.'),
+      acknowledged: needsAcknowledgement && !form.acknowledged && 'Please review and acknowledge this commitment.',
+    };
+    for (const [key, message] of Object.entries(messages)) {
+      if (!errors[key]) continue;
+      if (errors[key].textContent !== (message || '')) errors[key].textContent = message || '';
+      inputs[key].setAttribute('aria-invalid', String(Boolean(message) && !(key === 'due_date' && issues.includes('overdue'))));
+    }
+    save.disabled = form.resolving
+      ? !canBeConfirmed(candidate, form.acknowledged)
+      : issues.includes('missing_text');
+    hint.textContent = !form.resolving && !save.disabled && isMissingDetails(candidate)
+      ? 'You can save this, but it will need attention again before it can be confirmed.' : '';
+  }
+
+  const node = el('form', { className: 'edit-form', noValidate: true },
+    ...sourceQuote(item),
+    field('text', 'Commitment description', inputs.text),
+    el('div', { className: 'edit-row' },
+      field('owner', 'Owner', inputs.owner),
+      field('due_date', 'Due date', inputs.due_date),
+      field('priority', 'Priority', inputs.priority)),
+    ...(needsAcknowledgement ? [field('acknowledged',
+      'I have reviewed this commitment against the original meeting notes and confirm it is accurate.',
+      inputs.acknowledged)] : []),
+    hint,
+    el('div', { className: 'card-actions' }, save, actionButton('Cancel', () => changeItem(item, { form: null }))));
+
+  node.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (!text.value.trim()) {
-      text.value = '';
-      text.reportValidity();
+    if (save.disabled) return;
+    const { text, owner, due_date, priority } = edited();
+    const changes = { text, owner, due_date, priority, form: null };
+    if (form.resolving) {
+      Object.assign(changes, { state: 'confirmed', acknowledged: form.acknowledged, confirmed_at: new Date().toISOString() });
+      const message = isHumanEdited({ ...item, ...changes }) ? 'Commitment corrected and confirmed.' : 'Commitment confirmed.';
+      changeItem(item, changes, { message, moveOn: true });
       return;
     }
-    update({
-      text: text.value.trim(),
-      owner: owner.value.trim() || null,
-      due_date: due.value || null,
-      priority: priority.value,
-      editing: false,
-    });
+    const revoked = revokeIfInvalid(Object.assign(item, changes));
+    changeItem(item, {}, { message: revoked ? 'Confirmation removed. This commitment needs attention.' : 'Commitment corrected.' });
   });
-  return [form];
+  check();
+  return [node];
 }
 
-$('add').addEventListener('click', () => {
-  const confirmed = review.items.filter((item) => item.state === 'confirmed');
-  const createdAt = new Date().toISOString();
+function toLedgerRecord(item) {
+  return {
+    id: item.id,
+    meeting_id: review.meeting.id,
+    text: item.text,
+    owner: item.owner,
+    due_date: item.due_date,
+    priority: item.priority,
+    confidence: item.confidence,
+    status: 'open',
+    created_at: new Date().toISOString(),
+    done_at: null,
+    original_text: item.original.text,
+    original_owner: item.original.owner,
+    original_due_date: item.original.due_date,
+    original_priority: item.original.priority,
+    original_confidence: item.original.confidence,
+    human_verified: true,
+    human_edited: isHumanEdited(item),
+    confirmed_at: item.confirmed_at,
+    validation_issues: item.issues_found,
+  };
+}
+
+// The disabled button is only a hint. This is where the rules are enforced.
+function addConfirmedToLedger() {
+  review.items.forEach(revokeIfInvalid);
+  const confirmed = inState('confirmed');
+  const inLedger = new Set(store.read('commitments').map((commitment) => commitment.id));
   $('review-error').textContent = '';
   try {
-    store.append('commitments', confirmed.map((item) => ({
-      id: item.id,
-      meeting_id: review.meeting.id,
-      text: item.text,
-      owner: item.owner,
-      due_date: item.due_date,
-      priority: item.priority,
-      confidence: item.confidence,
-      status: 'open',
-      created_at: createdAt,
-      done_at: null,
-    })));
+    store.append('commitments', confirmed.filter((item) => !inLedger.has(item.id)).map(toLedgerRecord));
   } catch {
     $('review-error').textContent = 'Could not save. This browser is blocking storage or it is full.';
     return;
   }
+  saveReview();
   review.added += confirmed.length;
-  review.items = review.items.filter((item) => item.state === 'pending');
-  $('cards').replaceChildren(...review.items.map(renderCard));
-  updateReview();
-});
+  review.items = review.items.filter((item) => item.state !== 'confirmed');
+  $('review-notice').textContent = '';
+  saveReview();
+  renderReview();
+  if (confirmed.length) toast(`${plural(confirmed.length, 'commitment')} added to ledger.`);
+}
+
+$('add').addEventListener('click', addConfirmedToLedger);
 
 /* Ledger */
 
-const GROUPS = [['overdue', 'Overdue'], ['open', 'Open'], ['done', 'Done']];
+const GROUPS = [['overdue', 'Overdue'], ['open', 'Open'], ['done', 'Completed']];
 
 // Overdue is worked out from the due date, never stored, so it can't go stale
 function ledgerStatus(commitment) {
   if (commitment.status === 'done') return 'done';
   return commitment.due_date && commitment.due_date < todayIso() ? 'overdue' : 'open';
+}
+
+// Unfinished items nobody can be held to yet. These are also counted as open or overdue.
+function needsAttention(item) {
+  return item.group !== 'done' && (!item.owner || !item.due_date);
 }
 
 function localIso(timestamp) {
@@ -385,7 +776,6 @@ function renderOwnerFilter(items) {
 }
 
 function openLedger() {
-  $('ledger-status').textContent = '';
   $('ledger-error').textContent = '';
   renderLedger();
 }
@@ -393,10 +783,13 @@ function openLedger() {
 function renderLedger() {
   const items = readLedger();
   renderOwnerFilter(items);
-  const count = (group) => items.filter((item) => item.group === group).length;
-  $('ledger-summary').textContent = items.length
-    ? `${count('overdue')} overdue, ${count('open')} open, ${count('done')} done.`
-    : 'Nothing here yet. Confirm commitments in Review, then add them to the ledger.';
+  const count = (test) => items.filter(test).length;
+  $('count-open').textContent = count((item) => item.group === 'open');
+  $('count-overdue').textContent = count((item) => item.group === 'overdue');
+  $('count-attention').textContent = count(needsAttention);
+  $('count-completed').textContent = count((item) => item.group === 'done');
+  $('ledger-empty').hidden = items.length > 0;
+  $('ledger-overview').hidden = !items.length;
   $('ledger-filters').hidden = !items.length;
   $('ledger-actions').hidden = !items.length;
 
@@ -414,6 +807,7 @@ function renderLedger() {
   }
   $('ledger-groups').replaceChildren(...sections);
   $('copy').disabled = !items.some((item) => item.group !== 'done' && matchesOwner(item));
+  updateNavigation();
 }
 
 function renderRow(item) {
@@ -437,12 +831,11 @@ function renderRow(item) {
 
 function setDone(item, done) {
   $('ledger-error').textContent = '';
-  $('ledger-status').textContent = '';
   try {
     store.write('commitments', store.read('commitments').map((commitment) => (commitment.id === item.id
       ? { ...commitment, status: done ? 'done' : 'open', done_at: done ? new Date().toISOString() : null }
       : commitment)));
-    $('ledger-status').textContent = done ? 'Marked done.' : 'Reopened.';
+    toast(done ? 'Commitment completed.' : 'Commitment reopened.');
   } catch {
     $('ledger-error').textContent = 'Could not save. This browser is blocking storage or it is full.';
   }
@@ -454,10 +847,9 @@ function setDone(item, done) {
 function deleteCommitment(item) {
   if (!confirm(`Delete "${item.text}"? This can't be undone.`)) return;
   $('ledger-error').textContent = '';
-  $('ledger-status').textContent = '';
   try {
     store.write('commitments', store.read('commitments').filter((commitment) => commitment.id !== item.id));
-    $('ledger-status').textContent = 'Deleted.';
+    toast('Commitment deleted.');
   } catch {
     $('ledger-error').textContent = 'Could not delete. This browser is blocking storage.';
   }
@@ -483,11 +875,10 @@ $('copy').addEventListener('click', async () => {
     const overdue = item.group === 'overdue' ? ' (overdue)' : '';
     return `- ${item.text} | ${item.owner || 'Unassigned'} | ${due}${overdue} | ${item.meeting_title}`;
   });
-  $('ledger-status').textContent = '';
   $('ledger-error').textContent = '';
   try {
     await copyText(lines.join('\n'));
-    $('ledger-status').textContent = `Copied ${lines.length} open ${lines.length === 1 ? 'item' : 'items'}.`;
+    toast(`Copied ${plural(lines.length, 'open item')}.`);
   } catch {
     $('ledger-error').textContent = 'Could not copy. Your browser blocked clipboard access.';
   }
@@ -510,6 +901,13 @@ function factList(className, facts) {
 function renderRuns() {
   const titles = new Map(store.read('meetings').map((meeting) => [meeting.id, meeting.title]));
   const runs = store.read('runs').reverse();
+  const total = (key) => runs.reduce((sum, run) => sum + run[key], 0);
+  $('run-totals').replaceChildren(...factList('', [
+    ['Total extractions', runs.length],
+    ['Average latency', runs.length ? `${(total('latency_ms') / runs.length / 1000).toFixed(1)} s` : '—'],
+    ['Average estimated cost', runs.length ? formatCost(total('cost_usd') / runs.length) : '—'],
+    ['Total estimated cost', runs.length ? formatCost(total('cost_usd')) : '—'],
+  ]).children);
   $('runs-empty').hidden = runs.length > 0;
   $('runs').hidden = !runs.length;
   $('runs').replaceChildren(...runs.map((run) => el('li', { className: 'run' },
@@ -525,8 +923,23 @@ function renderRuns() {
     ]))));
 }
 
+function renderInsights() {
+  const records = store.read('reviews');
+  const count = (test) => records.filter(test).length;
+  const confirmed = count((record) => record.state === 'confirmed');
+  const corrected = count((record) => record.state === 'confirmed' && record.edited);
+  $('insights').replaceChildren(...factList('', [
+    ['Commitments extracted', records.length],
+    ['Required human review', count((record) => record.needed_review)],
+    ['Corrected by users', corrected],
+    ['Dismissed', count((record) => record.state === 'dismissed')],
+    ['Human correction rate', confirmed ? formatPercent(corrected / confirmed) : '—'],
+  ]).children);
+}
+
 function openStats() {
   renderRuns();
+  renderInsights();
   showEvalIfEnabled();
 }
 
@@ -571,8 +984,17 @@ function renderEvalCase(evalCase) {
     el('summary', {},
       el('span', { className: 'eval-name', textContent: name[0].toUpperCase() + name.slice(1) }),
       el('span', { className: 'eval-result', textContent: evalCaseSummary(evalCase) })),
-    el('p', { className: 'quote eval-notes', textContent: evalCase.notes }),
+    el('p', { className: 'eval-notes', textContent: evalCase.notes }),
     ...body);
+}
+
+function showScores(result) {
+  const score = (key) => (result ? formatPercent(result[key]) : '—');
+  $('eval-scores').replaceChildren(...factList('', [
+    ['Precision', score('precision')],
+    ['Recall', score('recall')],
+    ['F1', score('f1')],
+  ]).children);
 }
 
 $('run-eval').addEventListener('click', async () => {
@@ -582,17 +1004,11 @@ $('run-eval').addEventListener('click', async () => {
   button.textContent = 'Running eval…';
   $('eval-error').textContent = '';
   $('eval-status').textContent = 'This can take up to a minute.';
-  $('eval-scores').hidden = true;
+  showScores(null);
   $('eval-cases').hidden = true;
   try {
     const result = await postJson('/api/eval', {});
-    const scores = factList('scores', [
-      ['Precision', formatPercent(result.precision)],
-      ['Recall', formatPercent(result.recall)],
-      ['F1', formatPercent(result.f1)],
-    ]);
-    scores.id = 'eval-scores';
-    $('eval-scores').replaceWith(scores);
+    showScores(result);
     $('eval-cases').replaceChildren(
       el('h3', { textContent: 'Meeting by meeting' }),
       ...result.cases.map(renderEvalCase));
@@ -611,5 +1027,8 @@ $('run-eval').addEventListener('click', async () => {
   }
 });
 
-updateReview();
+showScores(null);
+restoreDraft();
+renderReview();
+updateWordCount();
 showIfExtractionIsOff();

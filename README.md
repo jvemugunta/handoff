@@ -2,18 +2,20 @@
 
 A commitment ledger for people who run recurring team meetings.
 
-Paste meeting notes or a transcript. Handoff pulls out who committed to what, by when, and keeps each item in a ledger until it is closed. Anything the AI is unsure about is marked "Needs confirmation", and nothing reaches the ledger until you confirm it.
+Paste meeting notes or a transcript. Handoff pulls out who committed to what, by when, and keeps each item in a ledger until it is closed. Nothing reaches the ledger until a person confirms it, and every confirmed commitment has an owner and a due date.
 
 ## The four screens
 
-1. **Capture**: paste notes or load a `.txt` or `.md` file, add a title and meeting date, and extract.
-2. **Review**: confirm, edit or dismiss each commitment. Items under 70% confidence come first. Each card shows the sentence it came from.
-3. **Ledger**: every commitment across meetings, grouped into overdue, open and done. Filter by owner or status, mark items done, delete them, or copy the open ones as text.
-4. **Stats**: tokens, cost and latency for each extraction, plus an accuracy eval you can run yourself, with a meeting-by-meeting comparison of expected and extracted commitments.
+1. **Capture**: try one of three sample meetings, paste notes, or upload a `.txt` or `.md` file, then extract.
+2. **Review**: confirm, edit or dismiss each commitment. Anything missing an owner or due date, or under 70% confidence, comes first and must be resolved before it can be confirmed. Each card shows the sentence it came from.
+3. **Commitment Ledger**: every commitment across meetings, grouped into overdue, open and completed. Filter by owner or status, mark items done, delete them, or copy the open ones as text.
+4. **AI Performance**: tokens, cost and latency for each extraction, plus an accuracy eval you can run yourself, with a meeting-by-meeting comparison of expected and extracted commitments.
 
 ## Try it in two minutes
 
-Paste this into Capture, with the meeting date set to 8 December 2026:
+The quickest way is to choose a sample meeting on the Capture screen and press **Extract commitments**. The samples only fill in the form. The results come from the live model.
+
+To see a date conflict caught, paste this into Capture, with the meeting date set to 8 December 2026:
 
 ```
 Pieter: The fire alarm test is booked for Thursday the 11th, I'll walk the engineer round.
@@ -42,12 +44,15 @@ confirmed items ──▶ localStorage
 | `api/extract.js` | The AI step: `redact`, `SYSTEM_PROMPT`, `OUTPUT_SCHEMA`, `callModel`, `validateCommitments` |
 | `api/eval.js` | Runs the extractor on the sample meetings and scores the results |
 | `eval/cases.json` | 15 sample meetings with the commitments we expect from each |
-| `app.js` | All browser code, in order: storage, navigation, capture, review, ledger, stats |
+| `validation.js` | The rules a commitment must meet, used by the badges, buttons, edit form and ledger save |
+| `samples.js` | The three sample meetings |
+| `app.js` | All other browser code, in order: storage, feedback, navigation, capture, samples, review, ledger, stats |
 | `index.html`, `styles.css` | The four screens and their styling, designed for phones first |
 
 ### Design decisions
 
-- **A person confirms everything.** The model's confidence score decides what to check first, not what to save.
+- **A person confirms everything.** Missing owners and dates must be filled in, and items under 70% confidence need an explicit acknowledgement. The rules are checked again when saving to the ledger, not only by disabling buttons.
+- **The AI's original answer is kept.** Each ledger item stores what the model said beside the corrected version, so corrections can be measured.
 - **Personal data is removed before the model call.** Emails, phone numbers and card numbers become `[EMAIL]`, `[PHONE]` and `[CARD]`.
 - **The model gets a small calendar.** The prompt includes the meeting date and the 14 days after it, so "next Friday" is looked up rather than calculated.
 - **Output is checked twice.** The API is given a JSON schema, then the server validates every field, including that dates are real. Bad output gives a clear error, not a broken card.
@@ -55,11 +60,13 @@ confirmed items ──▶ localStorage
 
 ### Saved data
 
-Three localStorage lists, linked by ID:
+Kept in localStorage and linked by ID:
 
 - `handoff.meetings`: id, title, date, created_at
-- `handoff.commitments`: id, meeting_id, text, owner, due_date, priority, confidence, status, created_at, done_at
+- `handoff.commitments`: id, meeting_id, text, owner, due_date, priority, confidence, status, created_at, done_at. Newer items also have the AI's original values (original_text, original_owner, original_due_date, original_priority, original_confidence), human_verified, human_edited, confirmed_at and validation_issues.
 - `handoff.runs`: id, meeting_id, model, input_tokens, output_tokens, cost_usd, latency_ms, created_at
+- `handoff.draft`: the review in progress, including source sentences but not the full notes
+- `handoff.reviews`: one record per extracted commitment, without its text, used for Human Review Insights
 
 ## Run it locally
 
@@ -95,7 +102,7 @@ Both features that cost money are off unless the server has their setting at exa
 | Setting | Controls | When it is off |
 |---|---|---|
 | `EXTRACT_ENABLED` | Extract commitments, about 1.4 cents for a full standup | Capture shows a notice and `/api/extract` refuses. The ledger still works. |
-| `EVAL_ENABLED` | Run eval, about 8 cents each | Stats hides it and `/api/eval` refuses |
+| `EVAL_ENABLED` | Run eval, about 8 cents each | AI Performance hides it and `/api/eval` refuses |
 
 To switch them on for the live site:
 
@@ -141,7 +148,8 @@ Three full runs on the 15 sample meetings, which contain 27 expected commitments
 ## Known limitations
 
 - The ledger lives in one browser. It does not sync between devices or people, and clearing browser data deletes it.
-- Commitments waiting in Review are lost if the page is refreshed before they are added to the ledger.
+- Only one meeting can be under review at a time. A new extraction replaces unfinished items, after asking.
+- Every new commitment needs a due date, so open-ended work has to be given one or dismissed.
 - Extracting the same notes twice creates duplicates.
 - Personal data removal uses patterns. It covers emails, phone numbers and card numbers, not names or addresses, and unusual formats can slip through.
 - Notes are limited to 100,000 characters.
