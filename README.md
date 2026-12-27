@@ -2,6 +2,8 @@
 
 A commitment ledger for people who run recurring team meetings.
 
+**Live app:** https://handoff-eight-lovat.vercel.app
+
 Paste meeting notes or a transcript. Handoff pulls out who committed to what, by when, and keeps each item in a ledger until it is closed. Nothing reaches the ledger until a person confirms it, and every confirmed commitment has an owner and a due date.
 
 When later notes mention work that is already in the ledger, Handoff recognizes it and suggests an update: a new deadline, a new owner, a completion or a blocker. A person approves each change, and the commitment keeps its full history.
