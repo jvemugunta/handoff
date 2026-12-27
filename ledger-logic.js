@@ -22,6 +22,21 @@ function classify(record, today) {
   return record.due_date < today ? 'overdue' : 'open';
 }
 
+// One spelling per person, ignoring capitals: the most common one, or the first on a tie
+function ownerSpellings(records) {
+  const counts = new Map();
+  for (const { owner } of records) {
+    const name = cleanOwner(owner);
+    if (name) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  const spellings = new Map();
+  for (const [name, count] of counts) {
+    const key = name.toLowerCase();
+    if (count > (counts.get(spellings.get(key)) || 0)) spellings.set(key, name);
+  }
+  return spellings;
+}
+
 // Joins ledger records, unresolved review drafts and meetings into one list for display.
 // A draft that is already in the ledger is counted once, as the ledger record.
 function buildLedgerItems({ commitments, drafts, meetings, today }) {
@@ -30,6 +45,7 @@ function buildLedgerItems({ commitments, drafts, meetings, today }) {
   for (const record of [...commitments, ...drafts.map((draft) => ({ ...draft, is_draft: true }))]) {
     if (record && typeof record === 'object' && !byId.has(record.id)) byId.set(record.id, record);
   }
+  const spellings = ownerSpellings(byId.values()); // display only, saved records are not changed
   return [...byId.values()].map((record) => {
     const meeting = meetingsById.get(record.meeting_id);
     const status = classify(record, today);
@@ -42,8 +58,9 @@ function buildLedgerItems({ commitments, drafts, meetings, today }) {
       is_draft: Boolean(record.is_draft),
       status,
       text: (typeof record.text === 'string' && record.text.trim()) || 'Untitled commitment',
-      owner: cleanOwner(record.owner),
+      owner: spellings.get(cleanOwner(record.owner)?.toLowerCase()) || null,
       due_date: isValidDate(record.due_date) ? record.due_date : null,
+      no_due_date: record.no_due_date === true,
       priority: PRIORITY_ORDER.includes(record.priority) ? record.priority : null,
       meeting_title: meeting?.title || 'Unknown meeting',
       meeting_date: meetingDate,
@@ -58,9 +75,11 @@ function buildLedgerItems({ commitments, drafts, meetings, today }) {
 const isDueToday = (item, today) => item.status === 'open' && item.due_date === today;
 const isDueThisWeek = (item, today) => item.status === 'open' && item.due_date > today && daysBetween(today, item.due_date) <= 7;
 
+// Every count covers the same items: the four statuses add up to `total`, which is also
+// what the list shows and what the completion rate is measured against.
 function ledgerMetrics(items, today) {
   const count = (test) => items.filter(test).length;
-  const accepted = count((item) => !item.is_draft);
+  const total = items.length;
   const completed = count((item) => item.status === 'completed');
   const active = items.filter((item) => ['open', 'overdue'].includes(item.status) && item.age !== null);
   return {
@@ -68,8 +87,8 @@ function ledgerMetrics(items, today) {
     overdue: count((item) => item.status === 'overdue'),
     attention: count((item) => item.status === 'attention'),
     completed,
-    accepted,
-    completion_rate: accepted ? completed / accepted : null,
+    total,
+    completion_rate: total ? completed / total : null,
     due_today: count((item) => isDueToday(item, today)),
     due_this_week: count((item) => isDueThisWeek(item, today)),
     oldest: active.reduce((oldest, item) => (!oldest || item.age > oldest.age ? item : oldest), null),
@@ -143,7 +162,7 @@ function followUpSummary(items, scope, today) {
     : []);
   const details = (item) => [
     `Owner: ${item.owner}`,
-    `Due: ${longDate(item.due_date)}`,
+    `Due: ${item.due_date ? longDate(item.due_date) : 'No date'}`,
     ...(item.priority ? [`Priority: ${item.priority[0].toUpperCase()}${item.priority.slice(1)}`] : []),
     `Meeting: ${item.meeting_title}`,
     ...(item.signals.blocked ? [`Blocked by: ${item.record.blocker.reason}`] : []),

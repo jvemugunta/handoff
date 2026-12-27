@@ -17,6 +17,7 @@ const browser = vm.runInNewContext(`
   ${['validation.js', 'ledger-logic.js', 'commitment-intelligence.js', 'samples.js'].map(read).join('\n')}
   ({ matchWords, similarity, samePerson, findCandidates, fallbackMatches, effectiveChanges, relationshipFor, snapshot,
      applyChanges, createdEvent, historySignals, signalCounts, notesFingerprint, buildLedgerItems, MATCHING,
+     cleanOwner, validateCommitment, canBeConfirmed, ledgerMetrics, filterItems, NO_FILTERS, followUpSummary,
      demoMeetings: typeof demoMeetings === 'function' ? demoMeetings : null })
 `, { console });
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -203,4 +204,42 @@ test('matching eval scores hits, misses and false alarms', () => {
     { id: '3', ...score([], [want]), result },
   ]);
   assert.deepEqual([summary.precision, summary.recall, summary.matched, summary.missed, summary.extra, summary.field_accuracy], [0.5, 0.5, 1, 1, 1, 1]);
+});
+
+const ledgerOf = (commitments, drafts = []) => browser.buildLedgerItems({ commitments, drafts, meetings: [], today: '2027-01-10' });
+
+test('the cards, the list and the completion rate count the same items', () => {
+  const items = ledgerOf([record({ id: 'a' }), record({ id: 'b', due_date: '2027-01-01' }), record({ id: 'c', status: 'done' }), record({ id: 'd', owner: null })],
+    [record({ id: 'e', owner: null }), record({ id: 'a' })]);
+  const totals = browser.ledgerMetrics(items, '2027-01-10');
+  assert.deepEqual([totals.open, totals.overdue, totals.attention, totals.completed], [1, 1, 2, 1]);
+  assert.equal(totals.open + totals.overdue + totals.attention + totals.completed, totals.total);
+  assert.equal(totals.total, browser.filterItems(items, browser.NO_FILTERS, '2027-01-10').length);
+  assert.equal(totals.completion_rate, 0.2);
+});
+
+test('owners differing only in capitals are one person, and saved records stay as they were', () => {
+  assert.deepEqual(['chloe', ' priya  shah ', 'QA', 'McKay', 'anne-marie', 'someone', '', null].map(browser.cleanOwner),
+    ['Chloe', 'Priya Shah', 'QA', 'McKay', 'Anne-Marie', null, null, null]);
+  const records = ['chloe', 'Chloe', 'everyone', 'QA', 'qa', 'QA', 'McKay'].map((owner, id) => record({ id: `r${id}`, owner }));
+  const before = JSON.stringify(records);
+  assert.deepEqual(plain(ledgerOf(records).map((item) => item.owner)), ['Chloe', 'Chloe', 'Everyone', 'QA', 'QA', 'QA', 'McKay']);
+  assert.equal(JSON.stringify(records), before);
+  assert.deepEqual(plain(browser.applyChanges(records[0], { owner: 'Chloe' }, { id: 'x', now: '2027-01-10T00:00:00Z' })), plain(records[0]));
+});
+
+test('no due date is accepted only when a person says so', () => {
+  const item = { ...record({ due_date: null }), confidence: 95 };
+  assert.ok(browser.validateCommitment(item, '2027-01-10').includes('missing_due_date'));
+  assert.equal(browser.canBeConfirmed(item, true), false);
+  const undated = { ...item, no_due_date: true };
+  assert.equal(browser.canBeConfirmed(undated, false), true);
+  assert.equal(browser.canBeConfirmed({ ...undated, confidence: 40 }, false), false);
+  const items = ledgerOf([undated]);
+  assert.equal(items[0].status, 'open');
+  assert.match(browser.followUpSummary(items, '', '2027-01-10'), /Due: No date/);
+  const context = { id: 'x', now: '2027-01-10T00:00:00Z' };
+  const dated = browser.applyChanges(undated, { due_date: '2027-02-01' }, context);
+  assert.deepEqual([dated.no_due_date, dated.history.at(-1).type], [false, 'deadline_set']);
+  assert.equal(browser.applyChanges(dated, { due_date: null }, { ...context, id: 'y' }).history.at(-1).type, 'deadline_removed');
 });

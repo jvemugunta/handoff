@@ -641,7 +641,7 @@ function restoreDraft() {
   if (!draft.meeting || !Array.isArray(draft.items)) return;
   const inLedger = new Set(store.read('commitments').map((commitment) => commitment.id));
   review.meeting = draft.meeting;
-  review.items = draft.items.filter((item) => !inLedger.has(item.id));
+  review.items = draft.items.filter((item) => !inLedger.has(item.id)).map((item) => ({ ...item, owner: cleanOwner(item.owner) }));
   review.added = draft.added + draft.items.length - review.items.length;
   review.items.forEach(revokeIfInvalid);
   review.compare_failed = draft.compare_failed === true;
@@ -705,12 +705,14 @@ function updateReview() {
   const editingConfirmed = inState('confirmed').some((item) => item.form);
   $('review-actions').hidden = !hasContent;
   $('add').disabled = !confirmed || editingConfirmed;
-  $('add').textContent = confirmed ? `Add ${plural(confirmed, 'confirmed commitment')} to ledger` : 'Add to ledger';
+  // Flagged items stay in this review, but the ledger already lists them as Needs Attention
+  if (!confirmed) $('add').textContent = 'Add to ledger';
+  else $('add').textContent = attention ? `Add ${confirmed} confirmed, ${attention} still flagged` : `Add ${plural(confirmed, 'confirmed commitment')} to ledger`;
 
   const messages = [];
   if (editingConfirmed) messages.push('Save or cancel your edit first.');
   if (suggestions) messages.push(`${plural(suggestions, 'suggestion')} to review.`);
-  if (attention) messages.push(`${plural(attention, 'commitment')} still ${attention === 1 ? 'needs' : 'need'} attention.`);
+  if (attention) messages.push(`${plural(attention, 'commitment')} still ${attention === 1 ? 'needs' : 'need'} attention, and ${attention === 1 ? 'shows' : 'show'} in the ledger as Needs Attention until resolved here.`);
   if (ready) messages.push(`${ready} ready to confirm.`);
   if (!suggestions && !attention && !ready && !confirmed) messages.push(`Review complete. ${review.added} added to the ledger.`);
   $('review-status').textContent = messages.join(' ');
@@ -892,7 +894,7 @@ function changeFacts(record, changes) {
     }
     facts.push(['Previous extensions', String(countEvents(record, 'deadline_extended'))]);
   }
-  if (changes.owner) facts.push(['Previous owner', record.owner || 'Unassigned'], ['Proposed owner', changes.owner]);
+  if (changes.owner) facts.push(['Previous owner', cleanOwner(record.owner) || 'Unassigned'], ['Proposed owner', changes.owner]);
   if (changes.priority) facts.push(['Previous priority', record.priority ? capitalize(record.priority) : 'None'], ['Proposed priority', capitalize(changes.priority)]);
   if (changes.blocker) facts.push(['Blocker', changes.blocker]);
   if (changes.completed) {
@@ -922,7 +924,7 @@ function renderInsight(insight) {
       el('ul', { className: 'candidates' }, ...options.map((option) => el('li', {},
         el('div', {},
           el('strong', { textContent: option.text }),
-          el('span', { className: 'hint', textContent: `${option.owner || 'Unassigned'}, due ${option.due_date ? shortDate(option.due_date) : 'no date'}, ${meetingName(option)}, ${recordStatus(option)}` })),
+          el('span', { className: 'hint', textContent: `${cleanOwner(option.owner) || 'Unassigned'}, due ${option.due_date ? shortDate(option.due_date) : 'no date'}, ${meetingName(option)}, ${recordStatus(option)}` })),
         actionButton('Choose', () => updateInsight(insight, { selected_id: option.id }), 'confirm small')))),
       el('div', { className: 'card-actions' }, ...separate,
         actionButton(options.length && !item ? 'None of these' : 'Dismiss suggestion', () => rejectInsight(insight))));
@@ -952,7 +954,7 @@ function renderInsight(insight) {
     ...(kinds.length ? [] : [el('p', { className: 'status', textContent: 'This commitment may already exist in your ledger.' })]),
     factList('facts change-facts', [
       ...changeFacts(record, changes),
-      ...(changes.owner ? [] : [['Owner', record.owner || 'Unassigned']]),
+      ...(changes.owner ? [] : [['Owner', cleanOwner(record.owner) || 'Unassigned']]),
       ...(changes.due_date ? [] : [['Due date', record.due_date ? shortDate(record.due_date) : 'No date']]),
       ['Original meeting', meetingName(record)],
       ['Match confidence', insight.confidence === null ? 'Not available' : `${insight.confidence}% (AI estimate)`],
@@ -1053,6 +1055,7 @@ function newForm(item, { strict, needsAcknowledgement }) {
     text: item.text,
     owner: item.owner || '',
     due_date: item.due_date || '',
+    no_due_date: !item.due_date && item.no_due_date === true,
     priority: item.priority || 'medium',
     acknowledged: false,
   };
@@ -1124,7 +1127,8 @@ function commitmentForm(item, form, { saveLabel, onSave, onCancel }) {
     ...item,
     text: form.text.trim(),
     owner: cleanOwner(form.owner),
-    due_date: form.due_date || null,
+    due_date: form.no_due_date ? null : form.due_date || null,
+    no_due_date: form.no_due_date,
     priority: form.priority,
   });
 
@@ -1134,6 +1138,7 @@ function commitmentForm(item, form, { saveLabel, onSave, onCancel }) {
     due_date: el('input', { type: 'date', required: form.strict }),
     priority: el('select', {}, ...['high', 'medium', 'low'].map((value) =>
       el('option', { value, textContent: capitalize(value) }))),
+    no_due_date: el('input', { type: 'checkbox' }),
     acknowledged: el('input', { type: 'checkbox', required: true }),
   };
   const save = el('button', {
@@ -1142,12 +1147,16 @@ function commitmentForm(item, form, { saveLabel, onSave, onCancel }) {
   const hint = el('p', { className: 'status' });
 
   function check() {
+    if (inputs.due_date.disabled !== form.no_due_date) {
+      inputs.due_date.disabled = form.no_due_date;
+      inputs.due_date.value = form.no_due_date ? '' : form.due_date; // unticking brings the date back
+    }
     const candidate = edited();
     const issues = validateCommitment(candidate, todayIso());
     const messages = {
       text: issues.includes('missing_text') && 'Please enter a commitment description.',
       owner: issues.includes('missing_owner') && 'Please assign an owner.',
-      due_date: (issues.includes('missing_due_date') && 'Please select a due date.')
+      due_date: (issues.includes('missing_due_date') && 'Please select a due date, or tick "No due date".')
         || (issues.includes('overdue') && 'This date is in the past. You can still save it.'),
       acknowledged: form.needsAcknowledgement && !form.acknowledged && 'Please review and acknowledge this commitment.',
     };
@@ -1170,6 +1179,7 @@ function commitmentForm(item, form, { saveLabel, onSave, onCancel }) {
       field('owner', 'Owner', inputs.owner),
       field('due_date', 'Due date', inputs.due_date),
       field('priority', 'Priority', inputs.priority)),
+    field('no_due_date', 'No due date. Nobody agreed one.', inputs.no_due_date),
     ...(form.needsAcknowledgement ? [field('acknowledged',
       'I have reviewed this commitment against the original meeting notes and confirm it is accurate.',
       inputs.acknowledged)] : []),
@@ -1179,8 +1189,8 @@ function commitmentForm(item, form, { saveLabel, onSave, onCancel }) {
   node.addEventListener('submit', (event) => {
     event.preventDefault();
     if (save.disabled) return;
-    const { text, owner, due_date, priority } = edited();
-    onSave({ text, owner, due_date, priority });
+    const { text, owner, due_date, no_due_date, priority } = edited();
+    onSave({ text, owner, due_date, no_due_date, priority });
   });
   check();
   return node;
@@ -1214,6 +1224,7 @@ function toLedgerRecord(item) {
     text: item.text,
     owner: item.owner,
     due_date: item.due_date,
+    no_due_date: !item.due_date && item.no_due_date === true,
     priority: item.priority,
     confidence: item.confidence,
     status: 'open',
@@ -1321,7 +1332,7 @@ function setOptions(select, options, key) {
 function renderFilterControls(items) {
   const unique = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
   setOptions($('filter-owner'), [
-    ['all', 'Everyone'],
+    ['all', 'All owners'],
     ...unique(items.map((item) => item.owner)).map((name) => [`name:${name}`, name]),
     ...(items.some((item) => !item.owner) ? [['none', 'Unassigned']] : []),
   ], 'owner');
@@ -1368,7 +1379,7 @@ function renderDashboard(metrics) {
   const rate = metrics.completion_rate;
   $('completion-rate').textContent = rate === null ? '—' : formatPercent(rate);
   $('completion-detail').textContent = rate === null
-    ? 'No confirmed commitments yet' : `${metrics.completed} of ${metrics.accepted} completed`;
+    ? 'No commitments yet' : `${metrics.completed} of ${metrics.total} completed`;
   $('completion-bar').value = rate || 0;
   $('due-today-count').textContent = metrics.due_today;
   $('due-week-count').textContent = metrics.due_this_week;
@@ -1587,6 +1598,7 @@ const EVENT_TITLES = {
   deadline_extended: 'Deadline extended',
   deadline_moved_earlier: 'Deadline moved earlier',
   deadline_set: 'Deadline set',
+  deadline_removed: 'Deadline removed',
   owner_changed: 'Ownership changed',
   priority_changed: 'Priority changed',
   description_changed: 'Description changed',
@@ -1598,12 +1610,12 @@ const EVENT_TITLES = {
 
 function eventDetail({ type, before, after }) {
   const date = (iso) => (isValidDate(iso) ? shortDate(iso) : 'No date');
-  if (type === 'created') return `${after.owner} agreed to: ${after.text}. Due ${date(after.due_date)}.`;
+  if (type === 'created') return `${cleanOwner(after.owner)} agreed to: ${after.text}. ${isValidDate(after.due_date) ? `Due ${date(after.due_date)}` : 'No due date'}.`;
   if (type.startsWith('deadline_')) {
-    const days = isValidDate(before.due_date) ? daysBetween(before.due_date, after.due_date) : 0;
+    const days = isValidDate(before.due_date) && isValidDate(after.due_date) ? daysBetween(before.due_date, after.due_date) : 0;
     return `${date(before.due_date)} → ${date(after.due_date)}${days ? ` (${days > 0 ? '+' : '−'}${plural(Math.abs(days), 'day')})` : ''}`;
   }
-  if (type === 'owner_changed') return `${before.owner || 'Unassigned'} → ${after.owner}`;
+  if (type === 'owner_changed') return `${cleanOwner(before.owner) || 'Unassigned'} → ${cleanOwner(after.owner)}`;
   if (type === 'priority_changed') return `${before.priority ? capitalize(before.priority) : 'None'} → ${capitalize(after.priority)}`;
   if (type === 'description_changed') return `${before.text} → ${after.text}`;
   if (type === 'blocked') return after.blocker;
@@ -1637,7 +1649,7 @@ function resolveBlocker(item) {
 }
 
 // Only for items saved with the AI's original answer
-function correctionDetails({ record, owner, due_date, priority, text }) {
+function correctionDetails({ record, due_date, priority, text }) {
   if (!('original_confidence' in record)) return [];
   const originalDue = isValidDate(record.original_due_date) ? record.original_due_date : null;
   const show = {
@@ -1647,7 +1659,7 @@ function correctionDetails({ record, owner, due_date, priority, text }) {
     description: (value) => value,
   };
   const rows = [
-    ['owner', cleanOwner(record.original_owner), owner],
+    ['owner', cleanOwner(record.original_owner), cleanOwner(record.owner)],
     ['due date', originalDue, due_date],
     ['priority', record.original_priority, priority],
     ['description', record.original_text, text],
@@ -1692,9 +1704,9 @@ function ledgerForm(item) {
   return commitmentForm(item.record, ledger.forms.get(item.id), {
     saveLabel: resolving ? 'Save & Confirm' : 'Save',
     onCancel: () => closeLedgerForm(item.id),
-    onSave: (values) => {
+    onSave: ({ no_due_date, ...values }) => {
       const confirmation = resolving ? { human_verified: true, confirmed_at: new Date().toISOString() } : {};
-      if (!changeCommitment(item, values, confirmation)) return;
+      if (!changeCommitment(item, values, { no_due_date, ...confirmation })) return;
       closeLedgerForm(item.id);
       toast(resolving ? 'Commitment confirmed.' : 'Commitment updated.');
     },

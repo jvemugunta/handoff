@@ -8,10 +8,12 @@ const PLACEHOLDER_OWNERS = new Set([
   'n/a', 'none', 'no one', 'nobody', 'someone', 'somebody', 'anyone', 'anybody', '?', '-',
 ]);
 
-// The owner's name, or null when it is blank or only a placeholder
+// The owner's name, or null when it is blank or only a placeholder. Names typed all in
+// lower case get capitals ("chloe" becomes "Chloe"). Other spellings are left alone.
 function cleanOwner(owner) {
-  const name = typeof owner === 'string' ? owner.trim() : '';
-  return name && !PLACEHOLDER_OWNERS.has(name.toLowerCase()) ? name : null;
+  const name = typeof owner === 'string' ? owner.trim().replace(/\s+/g, ' ') : '';
+  if (!name || PLACEHOLDER_OWNERS.has(name.toLowerCase())) return null;
+  return name === name.toLowerCase() ? name.replace(/(^|[\s-])\p{L}/gu, (start) => start.toUpperCase()) : name;
 }
 
 function isValidDate(iso) {
@@ -29,7 +31,8 @@ function validateCommitment(item, today) {
   const issues = [];
   if (typeof item.text !== 'string' || !item.text.trim()) issues.push('missing_text');
   if (!cleanOwner(item.owner)) issues.push('missing_owner');
-  if (!isValidDate(item.due_date)) issues.push('missing_due_date');
+  // Some real commitments have no date. A person has to say so, so it is never just forgotten.
+  if (!isValidDate(item.due_date) && item.no_due_date !== true) issues.push('missing_due_date');
   if (isLowConfidence(item)) issues.push('low_confidence');
   if (isValidDate(item.due_date) && item.due_date < today) issues.push('overdue');
   return issues;

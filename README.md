@@ -4,14 +4,14 @@ A commitment ledger for people who run recurring team meetings.
 
 **Live app:** https://handoff-eight-lovat.vercel.app
 
-Paste meeting notes or a transcript. Handoff pulls out who committed to what, by when, and keeps each item in a ledger until it is closed. Nothing reaches the ledger until a person confirms it, and every confirmed commitment has an owner and a due date.
+Paste meeting notes or a transcript. Handoff pulls out who committed to what, by when, and keeps each item in a ledger until it is closed. Only a person can confirm a commitment, and every confirmed one has an owner and either a due date or a deliberate "no due date". Until then it is flagged as needing attention.
 
 When later notes mention work that is already in the ledger, Handoff recognizes it and suggests an update: a new deadline, a new owner, a completion or a blocker. A person approves each change, and the commitment keeps its full history.
 
 ## The four screens
 
 1. **Capture**: try a sample meeting or the three-meeting demo, paste notes, or upload a `.txt` or `.md` file, then extract.
-2. **Review**: confirm, edit or dismiss each commitment. Anything missing an owner or due date, or under 70% confidence, comes first and must be resolved before it can be confirmed. Each card shows the sentence it came from. If the notes repeat or update something in the ledger, **Cross-meeting insights** appears first, with old and new values side by side.
+2. **Review**: confirm, edit or dismiss each commitment. Anything missing an owner or due date, or under 70% confidence, comes first and must be resolved before it can be confirmed. If nobody agreed a date, tick **No due date** instead of inventing one. Each card shows the sentence it came from. If the notes repeat or update something in the ledger, **Cross-meeting insights** appears first, with old and new values side by side.
 3. **Commitment Ledger**: a dashboard of every commitment across meetings. Four cards count open, overdue, needs attention and completed, and filter the list when selected. Below them are the completion rate, what is due soon and the oldest open item. Search, filter and sort the list, open an item to see its source sentence, its history across meetings and what a person corrected, or copy a follow-up summary for email or chat.
 4. **AI Performance**: how good, how fast and how costly the AI is, and how often people correct it. **Overview** shows the published benchmark and your own usage, **Evaluations** shows scores case by case, and **Run History** lists every AI request with its measured steps.
 
@@ -88,7 +88,8 @@ This is a second call, not part of the extraction prompt, so extraction and its 
 
 - **A person confirms everything.** Missing owners and dates must be filled in, and items under 70% confidence need an explicit acknowledgement. The rules are checked again when saving to the ledger, not only by disabling buttons.
 - **Every commitment has exactly one status,** checked in this order: completed, needs attention, overdue, open. It is worked out from today's date each time and never stored, so it can't go stale. Items due today are not overdue.
-- **Dashboard numbers are plain arithmetic.** Completion rate is completed items divided by all ledger items, leaving out drafts still in review. No AI calls are involved.
+- **Dashboard numbers are plain arithmetic.** Every number covers the same items, including flagged ones still in review, so the four cards add up to the list total and the completion rate is measured against that same total. No AI calls are involved.
+- **One spelling per owner.** "chloe" and "Chloe" are shown and filtered as one person. This happens when the ledger is read, so saved records are not changed.
 - **The AI's original answer is kept.** Each ledger item stores what the model said beside the corrected version, so corrections can be measured.
 - **Personal data is removed before the model call.** Emails, phone numbers and card numbers become `[EMAIL]`, `[PHONE]` and `[CARD]`.
 - **The model gets a small calendar.** The prompt includes the meeting date and the 14 days after it, so "next Friday" is looked up rather than calculated.
@@ -173,13 +174,15 @@ Measured on 26 December 2026 at $2 per million input tokens and $10 per million 
 
 ## Eval results
 
+**The most useful result is the miss.** On cross-meeting matching, the hardest of the three tests, recall is **91.7%**: the AI found 11 of 12 expected matches. It missed "Either Lena or Victor will pick up the launch checklist". That handover is undecided, and we wanted it flagged for a person, but the model left it out. So an ambiguous change of owner can slip past without a suggestion.
+
 One run of each set on 26 December 2026, the same results the app shows as its published benchmark:
 
 | Set | Cases | Precision | Recall | F1 | Cost |
 |---|---|---|---|---|---|
-| Baseline: short, clean meetings | 15 (27 expected commitments) | 100% | 100% | 100% | $0.083 |
+| Cross-meeting matching | 18 (12 expected matches) | 100% | **91.7%** | 95.7% | $0.140 |
 | Challenge: changed minds, missing names, noise, trick instructions | 25 (40 expected) | 100% | 100% | 100% | $0.116 |
-| Cross-meeting matching | 18 (12 expected matches) | 100% | 91.7% | 95.7% | $0.140 |
+| Baseline: short, clean meetings | 15 (27 expected commitments) | 100% | 100% | 100% | $0.083 |
 
 Details checked separately, over the commitments found:
 
@@ -192,7 +195,7 @@ Details checked separately, over the commitments found:
 | Missing date left empty | 3 of 3 | 3 of 3 |
 | Source quote is word for word in the notes | 27 of 27 | 40 of 40 |
 
-**What went wrong.** For "before the board visit on 10 December" the model answered 9 December and we expected the 10th. In matching, it left out "Either Lena or Victor will pick up the launch checklist", an undecided handover that we wanted flagged for a person.
+**The other mistake.** For "before the board visit on 10 December" the model answered 9 December and we expected the 10th.
 
 **How to read this.** These are not accuracy figures for the whole app. The sets are small, made up, and written for this project, and a perfect score mostly means that they are still too easy. Real transcripts are longer and messier. Answers also vary a little between runs. Five challenge cases are a holdout, never used to adjust the prompt, and the prompt was not changed after seeing any challenge result.
 
@@ -228,7 +231,8 @@ Add `baseline`, `challenge` or `matching` to run just one. Then commit `eval/ben
 
 - The ledger lives in one browser. It does not sync between devices or people, and clearing browser data deletes it.
 - Only one meeting can be under review at a time. A new extraction replaces unfinished items, after asking.
-- Every new commitment needs a due date, so open-ended work has to be given one or dismissed.
+- Commitments with no due date never become overdue, so nothing reminds you about them.
+- Owners are matched by spelling only: "Priya" and "Priya Shah" are listed as two people.
 - Cross-meeting suggestions can miss an update, especially if a sentence only says "it's done" without naming the work, or uses completely different words.
 - An approved suggestion has no one-click undo. Edit or reopen the commitment in the ledger instead.
 - History starts with commitments added from this version on.

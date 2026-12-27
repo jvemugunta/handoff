@@ -161,6 +161,7 @@ function snapshot(record) {
 }
 
 function deadlineEvent(before, after) {
+  if (!after) return 'deadline_removed';
   if (!before) return 'deadline_set';
   return after > before ? 'deadline_extended' : 'deadline_moved_earlier';
 }
@@ -183,6 +184,7 @@ function applyChanges(record, changes, context) {
   });
   const set = (key, type) => {
     if (!(key in changes) || changes[key] === record[key]) return;
+    if (key === 'owner' && changes.owner?.toLowerCase() === record.owner?.toLowerCase()) return; // only capitals differ
     add(type, { [key]: record[key] ?? null }, { [key]: changes[key] });
     updated[key] = changes[key];
   };
@@ -194,6 +196,7 @@ function applyChanges(record, changes, context) {
   set('text', 'description_changed');
   set('owner', 'owner_changed');
   set('due_date', deadlineEvent(record.due_date, changes.due_date));
+  if (updated.due_date && updated.no_due_date) updated.no_due_date = false;
   set('priority', 'priority_changed');
   if (changes.blocker) {
     add('blocked', {}, { blocker: changes.blocker });
